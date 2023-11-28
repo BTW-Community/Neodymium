@@ -48,13 +48,13 @@ void main()
 		float s = fogStartEnd.x;
 		float e = fogStartEnd.y;
 		float c = length(untransformedPos);
-
+		
 		float fogFactor = fogMode == 0x2601
 						? clamp((e - c) / (e - s), 0, 1) /* GL_LINEAR */
 						: exp(-fogDensity * c); /* GL_EXP */
 						
 		
-		FogFactor = fogFactor;
+		FogFactor = fogFactor;	
 	} else {
 		FogFactor = -1.0;
 	}

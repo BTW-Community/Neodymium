@@ -21,8 +21,8 @@ import java.util.Map.Entry;
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
 import makamys.neodymium.mixin.PlayerControllerMPAccessor;
 import makamys.neodymium.renderer.attribs.AttributeSet;
-import makamys.neodymium.util.BufferWriter;
 import org.lwjgl.BufferUtils;
+import makamys.neodymium.util.BufferWriter;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Matrix4f;
@@ -70,9 +70,9 @@ public class NeoRenderer {
     GPUMemoryManager mem;
     
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
-    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     
     public World world;
+    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     
     // Eye position in world space
     private double eyePosX;
@@ -390,7 +390,7 @@ public class NeoRenderer {
         fogColorBuf.position(0);
         fogStartEnd.position(0);
     }
-
+    
     /**
      * @implSpec The attributes here need to be kept in sync with
      */
@@ -398,7 +398,7 @@ public class NeoRenderer {
         // The average mesh is 60 KB. Let's be safe and assume 8 KB per mesh.
         // This means 1 MB of index data per 512 MB of VRAM.
         MAX_MESHES = Config.VRAMSize * 128;
-
+        
         attributes = new AttributeSet();
         attributes.addAttribute("POS", 3, 4, GL_FLOAT);
         if (Config.shortUV) {
@@ -417,9 +417,9 @@ public class NeoRenderer {
         mem = new GPUMemoryManager();
         
         glBindBuffer(GL_ARRAY_BUFFER, mem.VBO);
-
+        
         attributes.enable();
-
+        
         for(int i = 0; i < 2; i++) {
             piFirst[i] = BufferUtils.createIntBuffer(MAX_MESHES);
             piFirst[i].flip();
@@ -432,11 +432,7 @@ public class NeoRenderer {
         
         return true;
     }
-
-    public int getStride() {
-        return attributes.stride();
-    }
-
+    
     public void reloadShader(int pass, AttributeSet attributeSet) {
         for(int hasFog = 0; hasFog <= 1; hasFog++) {
             Map<String, String> defines = new HashMap<>();
@@ -449,50 +445,54 @@ public class NeoRenderer {
             if(pass == 0) {
                 defines.put("PASS_0", "");
             }
-
+           
             attributeSet.addDefines(defines);
 
             boolean errors = false;
-
+            
             int vertexShader;
             vertexShader = glCreateShader(GL_VERTEX_SHADER);
-
+            
             glShaderSource(vertexShader, Preprocessor.preprocess(Util.readFile("shaders/chunk.vert"), defines));
             glCompileShader(vertexShader);
-
+            
             if(glGetShaderi(vertexShader, GL_COMPILE_STATUS) == 0) {
                 System.out.println("Error compiling vertex shader: " + glGetShaderInfoLog(vertexShader, 256));
                 errors = true;
             }
-
+            
             int fragmentShader;
             fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-
+            
             glShaderSource(fragmentShader, Preprocessor.preprocess(Util.readFile("shaders/chunk.frag"), defines));
             glCompileShader(fragmentShader);
-
+            
             if(glGetShaderi(fragmentShader, GL_COMPILE_STATUS) == 0) {
                 System.out.println("Error compiling fragment shader: " + glGetShaderInfoLog(fragmentShader, 256));
                 errors = true;
             }
-
+            
             int newShaderProgram = glCreateProgram();
             glAttachShader(newShaderProgram, vertexShader);
             glAttachShader(newShaderProgram, fragmentShader);
             glLinkProgram(newShaderProgram);
-
+            
             if(glGetProgrami(newShaderProgram, GL_LINK_STATUS) == 0) {
                 System.out.println("Error linking shader: " + glGetShaderInfoLog(newShaderProgram, 256));
                 errors = true;
             }
-
+            
             if(!errors) {
                 ((hasFog == 1) ? shaderProgramsFog : shaderProgramsNoFog)[pass] = newShaderProgram;
             }
-
+            
             glDeleteShader(vertexShader);
             glDeleteShader(fragmentShader);
         }
+    }
+
+    public int getStride() {
+        return attributes.stride();
     }
 
     public void reloadShader() {
