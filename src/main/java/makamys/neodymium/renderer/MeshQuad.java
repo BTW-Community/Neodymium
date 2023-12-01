@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Locale;
 
+import makamys.neodymium.Neodymium;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector3f;
 
@@ -129,34 +130,11 @@ public class MeshQuad {
         
         normal = QuadNormal.fromVector(vectorC);
     }
-    
-    private void resetState() {
-        Arrays.fill(xs, 0);
-        Arrays.fill(ys, 0);
-        Arrays.fill(zs, 0);
-        Arrays.fill(us, 0);
-        Arrays.fill(vs, 0);
-        Arrays.fill(bs, 0);
-        Arrays.fill(cs, 0);
-        
-        minX = Float.POSITIVE_INFINITY;
-        minY = Float.POSITIVE_INFINITY;
-        minZ = Float.POSITIVE_INFINITY;
-        maxX = Float.NEGATIVE_INFINITY;
-        maxY = Float.NEGATIVE_INFINITY;
-        maxZ = Float.NEGATIVE_INFINITY;
-        
-        deleted = noMerge = false;
-        normal = null;
-        offset = 0;
-        flags = null;
-        uDirectionIs01 = false;
-        Arrays.fill(quadCountByDirection, 1);
-        Arrays.fill(totalMergeCountByPlane, 0);
-        mergeReference = null;
-    }
-    
-    public void writeToBuffer(BufferWriter out) throws IOException {
+
+    /**
+     * @implSpec This needs to be kept in sync with the attributes in {@link NeoRenderer#init()}
+     */
+    public void writeToBuffer(BufferWriter out, int expectedStride) throws IOException {
         for(int vertexI = 0; vertexI < 4; vertexI++) {
             int vi = vertexI;
             int provokingI = 3;
@@ -203,7 +181,7 @@ public class MeshQuad {
                 }
             }
             
-            assert out.position() % getStride() == 0;
+            assert out.position() % expectedStride == 0;
             
             //System.out.println("[" + vertexI + "] x: " + x + ", y: " + y + " z: " + z + ", u: " + u + ", v: " + v + ", b: " + b + ", c: " + c);
         }
@@ -217,15 +195,6 @@ public class MeshQuad {
         }
     }
     
-    public static int getStride() {
-        return
-                3 * 4                                       // XYZ          (float)
-                + 2 * (Config.shortUV ? 2 : 4)              // UV           (float)
-                + 4                                         // B            (int)
-                + 4                                         // C            (int)
-                + (Config.simplifyChunkMeshes ? 4 : 0)      // megaquad XY  (byte)
-                ;
-    }
     
     private boolean isTranslatedCopyOf(MeshQuad o, boolean checkValid) {
         if((!isValid(this) && checkValid) || !isValid(o) || normal != o.normal) return false;
