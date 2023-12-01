@@ -6,7 +6,6 @@ import java.util.Comparator;
 import java.util.Locale;
 
 import makamys.neodymium.Neodymium;
-
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Vector3f;
 
@@ -126,15 +125,6 @@ public class MeshQuad {
         Vector3f.cross(vectorA, vectorB, vectorC);
         
         normal = QuadNormal.fromVector(vectorC);
-    }
-    
-    public static int getStride() {
-        return
-                3 * 4                                       // XYZ          (float)
-                + 2 * (Config.shortUV ? 2 : 4)              // UV           (float)
-                + 4                                         // B            (int)
-                + 4                                         // C            (int)
-                ;
     }
 
     @Override

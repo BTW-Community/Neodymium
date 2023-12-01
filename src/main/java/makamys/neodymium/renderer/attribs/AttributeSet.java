@@ -21,7 +21,6 @@ public class AttributeSet {
     }
 
     public void enable() {
-        int stride = attributes.stream().mapToInt(attrib -> attrib.size * attrib.elementSize).sum();
         int offset = 0;
         for (int i = 0, size = attributes.size(); i < size; i++) {
             VertexAttribute attribute = attributes.get(i);

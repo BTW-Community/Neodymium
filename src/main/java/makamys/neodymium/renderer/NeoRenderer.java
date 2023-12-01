@@ -20,9 +20,10 @@ import java.util.Map.Entry;
 
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
 import makamys.neodymium.mixin.PlayerControllerMPAccessor;
+
 import makamys.neodymium.renderer.attribs.AttributeSet;
-import org.lwjgl.BufferUtils;
 import makamys.neodymium.util.BufferWriter;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.vector.Matrix4f;
@@ -66,6 +67,7 @@ public class NeoRenderer {
     private int[] shaderProgramsNoFog = {0, 0};
     private IntBuffer[] piFirst = new IntBuffer[2];
     private IntBuffer[] piCount = new IntBuffer[2];
+
     private AttributeSet attributes;
     GPUMemoryManager mem;
     
@@ -392,13 +394,13 @@ public class NeoRenderer {
     }
     
     /**
-     * @implSpec The attributes here need to be kept in sync with
+     * @implSpec The attributes here need to be kept in sync with {@link MeshQuad#writeToBuffer(BufferWriter)}
      */
     public boolean init() {
         // The average mesh is 60 KB. Let's be safe and assume 8 KB per mesh.
         // This means 1 MB of index data per 512 MB of VRAM.
         MAX_MESHES = Config.VRAMSize * 128;
-        
+
         attributes = new AttributeSet();
         attributes.addAttribute("POS", 3, 4, GL_FLOAT);
         if (Config.shortUV) {
@@ -408,7 +410,7 @@ public class NeoRenderer {
         }
         attributes.addAttribute("BRIGHTNESS", 2, 2, GL_SHORT);
         attributes.addAttribute("COLOR", 4, 1, GL_UNSIGNED_BYTE);
-
+        
         reloadShader();
         
         VAO = glGenVertexArrays();
@@ -432,6 +434,10 @@ public class NeoRenderer {
         
         return true;
     }
+
+    public int getStride() {
+        return attributes.stride();
+    }
     
     public void reloadShader(int pass, AttributeSet attributeSet) {
         for(int hasFog = 0; hasFog <= 1; hasFog++) {
@@ -445,9 +451,9 @@ public class NeoRenderer {
             if(pass == 0) {
                 defines.put("PASS_0", "");
             }
-           
-            attributeSet.addDefines(defines);
 
+            attributeSet.addDefines(defines);
+           
             boolean errors = false;
             
             int vertexShader;
@@ -490,11 +496,7 @@ public class NeoRenderer {
             glDeleteShader(fragmentShader);
         }
     }
-
-    public int getStride() {
-        return attributes.stride();
-    }
-
+       
     public void reloadShader() {
         reloadShader(0, attributes);
         reloadShader(1, attributes);

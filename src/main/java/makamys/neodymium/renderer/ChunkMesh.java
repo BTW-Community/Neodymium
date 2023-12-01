@@ -11,10 +11,12 @@ import java.util.Comparator;
 import java.util.List;
 
 import makamys.neodymium.Compat;
+
+import lombok.val;
 import makamys.neodymium.Neodymium;
+import org.lwjgl.BufferUtils;
 
 import makamys.neodymium.mixin.TessellatorAccessor;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import makamys.neodymium.config.Config;
@@ -155,7 +157,7 @@ public class ChunkMesh extends Mesh {
     
     public void finishConstruction() {
         List<MeshQuad> quads = quadBuf.getAsList();
-        
+
         quadCount = countValidQuads(quads);
         buffer = createBuffer(quads, quadCount);
         usedRAM += buffer.limit();
@@ -174,7 +176,7 @@ public class ChunkMesh extends Mesh {
     }
 
     private ByteBuffer createBuffer(List<? extends MeshQuad> quads, int quadCount) {
-        int stride = Neodymium.renderer.getStride();
+        val stride = Neodymium.renderer.getStride();
         ByteBuffer buffer = BufferUtils.createByteBuffer(quadCount * 4 * stride);
         BufferWriter out = new BufferWriter(buffer);
         
