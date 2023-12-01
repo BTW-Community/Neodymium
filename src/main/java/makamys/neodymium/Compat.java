@@ -8,12 +8,12 @@ import java.util.List;
 import java.util.Map;
 
 import makamys.neodymium.mixin.PlayerUsageSnooperAccessor;
+
+import org.lwjgl.opengl.GLContext;
 import net.fabricmc.loader.impl.gui.FabricGuiEntry;
 import net.fabricmc.loader.launch.common.FabricLauncherBase;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.src.GameSettings;
-import org.lwjgl.opengl.GLContext;
-
 import makamys.neodymium.config.Config;
 import makamys.neodymium.util.virtualjar.IVirtualJar;
 import makamys.neodymium.util.virtualjar.VirtualJar;
@@ -26,6 +26,8 @@ public class Compat {
     private static boolean wasAdvancedOpenGLEnabled;
     
     private static int notEnoughVRAMAmountMB = -1;
+
+    private static boolean RPLE;
     
     public static void init() {
         isGL33Supported = GLContext.getCapabilities().OpenGL33;
@@ -44,8 +46,11 @@ public class Compat {
                 if (s.equals("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump")) {
                     found = true;
                     break;
-                }
-            }
+        }
+
+        if (Loader.isModLoaded("rple")) {
+            RPLE = true;
+    }
             if (!found) {
                 //FabricGuiEntry.displayCriticalError(new RuntimeException("Neodymium requires the JVM argument -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump to be set. Please add it to your JVM arguments."), true);
             }
@@ -53,6 +58,10 @@ public class Compat {
         /*if (Loader.isModLoaded("triangulator")) {
             disableTriangulator();
         }*/
+    }
+
+    public static boolean RPLE() {
+        return RPLE;
     }
 
     private static void disableTriangulator() {
