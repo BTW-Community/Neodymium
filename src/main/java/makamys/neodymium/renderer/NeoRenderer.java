@@ -15,11 +15,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
 
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
 import makamys.neodymium.mixin.PlayerControllerMPAccessor;
+import java.util.Map;
+import java.util.Map.Entry;
 
 import makamys.neodymium.Compat;
 import makamys.neodymium.renderer.attribs.AttributeSet;
@@ -36,11 +36,11 @@ import makamys.neodymium.ducks.IWorldRenderer;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.util.CheatHelper;
 import makamys.neodymium.util.GuiHelper;
+import net.minecraft.src.Minecraft;
+import net.minecraft.src.*;
 import makamys.neodymium.util.OFUtil;
 import makamys.neodymium.util.Preprocessor;
 import makamys.neodymium.util.Util;
-import net.minecraft.src.Minecraft;
-import net.minecraft.src.*;
 
 /** The main renderer class. */
 public class NeoRenderer {
@@ -72,9 +72,9 @@ public class NeoRenderer {
     private AttributeSet attributes;
     
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
+    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     
     public World world;
-    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     
     // Eye position in world space
     private double eyePosX;
@@ -179,11 +179,8 @@ public class NeoRenderer {
     }
     
     private void sort(boolean pass0, boolean pass1) {
-        if(pass0) {
-            sentMeshes[0].sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(false));
-        }
-        if(pass1) {
-            sentMeshes[1].sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(true));
+        for(NeoRegion r : loadedRegionsMap.values()) {
+            r.getRenderData().sort(eyePosX, eyePosY, eyePosZ, pass0, pass1);
         }
     
     private void initIndexBuffers() {
@@ -317,7 +314,7 @@ public class NeoRenderer {
             Util.setPositionAndLimit(piCount[pass], region.batchFirst[pass], region.batchLimit[pass]);
             
             glUniform3f(u_renderOffset, (float)(region.originX - eyePosX), (float)(region.originY - eyePosY), (float)(region.originZ - eyePosZ));
-            glMultiDrawArrays(GL_QUADS, piFirst[pass], piCount[pass]);
+        glMultiDrawArrays(GL_QUADS, piFirst[pass], piCount[pass]);
         }
         Util.setPositionAndLimit(piFirst[pass], 0, oldLimit);
         Util.setPositionAndLimit(piCount[pass], 0, oldLimit);

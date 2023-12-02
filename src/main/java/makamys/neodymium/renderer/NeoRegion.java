@@ -1,14 +1,17 @@
 package makamys.neodymium.renderer;
 
-
-import net.minecraft.src.Entity;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import makamys.neodymium.util.Util;
 
+
+import net.minecraft.src.Entity;
+
 public class NeoRegion {
-    public static final int SIZE = 32;
+    public static final int SIZE = 64;
 	
 	private NeoChunk[][] data = new NeoChunk[SIZE][SIZE];
 	
@@ -84,11 +87,6 @@ public class NeoRegion {
 	    
 	}
 	
-	@Override
-	public String toString() {
-	    return "NeoRegion(" + regionX + ", " + regionZ + ")[n=" + meshes + "]";
-	}
-	
 	public double distSq(double x, double y, double z) {
         return Util.distSq(regionX + 0.5, 0, regionZ + 0.5, x, y, z);
     }
@@ -96,13 +94,14 @@ public class NeoRegion {
     public static float toRelativeOffset(double d) {
         return (float)(d - (Math.floor(d / (SIZE * 16.0)) * SIZE * 16.0));
     }
+	
+	@Override
+	public String toString() {
+	    return "NeoRegion(" + regionX + ", " + regionZ + ")[n=" + meshes + "]";
+	}
     
-	public boolean shouldDelete() {
-	    return emptyTicks > 100;
-    }
-
-    public RenderData getRenderData() {
-        return renderData;
+    public boolean shouldDelete() {
+        return emptyTicks > 100;
     }
 
     public static class RenderData {
@@ -130,5 +129,9 @@ public class NeoRegion {
         public List<Mesh> getSentMeshes(int i) {
             return sentMeshes[i];
         }
+    }
+
+    public RenderData getRenderData() {
+        return renderData;
     }
 }
