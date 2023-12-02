@@ -68,17 +68,16 @@ public class NeoRenderer {
     private int[] shaderProgramsNoFog = {0, 0};
     private IntBuffer[] piFirst = new IntBuffer[2];
     private IntBuffer[] piCount = new IntBuffer[2];
-
-    private AttributeSet attributes;
     GPUMemoryManager mem;
+    private AttributeSet attributes;
     
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
     
     public World world;
-    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     
     // Eye position in world space
     private double eyePosX;
+    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     private double eyePosY;
     private double eyePosZ;
     
@@ -408,7 +407,7 @@ public class NeoRenderer {
         fogColorBuf.position(0);
         fogStartEnd.position(0);
     }
-    
+
     /**
      * @implSpec The attributes here need to be kept in sync with {@link MeshQuad#writeToBuffer(BufferWriter)}
      */
