@@ -74,10 +74,10 @@ public class NeoRenderer {
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
     
     public World world;
+    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     
     // Eye position in world space
     private double eyePosX;
-    private List<NeoRegion> loadedRegionsList = new ArrayList<>();
     private double eyePosY;
     private double eyePosZ;
     
@@ -179,10 +179,12 @@ public class NeoRenderer {
     }
     
     private void sort(boolean pass0, boolean pass1) {
-        for(NeoRegion r : loadedRegionsMap.values()) {
-            r.getRenderData().sort(eyePosX, eyePosY, eyePosZ, pass0, pass1);
+        if(pass0) {
+            sentMeshes[0].sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(false));
         }
-    }
+        if(pass1) {
+            sentMeshes[1].sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(true));
+        }
     
     private void initIndexBuffers() {
         loadedRegionsList.clear();
