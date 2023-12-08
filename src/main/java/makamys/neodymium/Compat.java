@@ -34,7 +34,7 @@ public class Compat {
         if (!MinecraftServer.getIsServer() && !FabricLauncherBase.getLauncher().isDevelopment() && System.getProperty("os.name") != null && System.getProperty("os.name").toLowerCase().contains("windows")) {
             boolean found = false;
             Minecraft.getMinecraft().getPlayerUsageSnooper().startSnooper();
-            Map map = ((PlayerUsageSnooperAccessor)Minecraft.getMinecraft().getPlayerUsageSnooper()).getDataMap();
+            Map map = ((PlayerUsageSnooperAccessor) Minecraft.getMinecraft().getPlayerUsageSnooper()).getDataMap();
             for (Object o : map.values()) {
                 String s;
                 try {
@@ -46,15 +46,16 @@ public class Compat {
                 if (s.equals("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump")) {
                     found = true;
                     break;
+                }
+            }
         }
 
-        if (Loader.isModLoaded("rple")) {
+        /*if (Loader.isModLoaded("rple")) {
             RPLE = true;
-    }
             if (!found) {
                 //FabricGuiEntry.displayCriticalError(new RuntimeException("Neodymium requires the JVM argument -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump to be set. Please add it to your JVM arguments."), true);
             }
-        }
+        }*/
         /*if (Loader.isModLoaded("triangulator")) {
             disableTriangulator();
         }*/

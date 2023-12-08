@@ -179,10 +179,11 @@ public class NeoRenderer {
     }
     
     private void sort(boolean pass0, boolean pass1) {
-        for(NeoRegion r : loadedRegionsMap.values()) {
+        for (NeoRegion r : loadedRegionsMap.values()) {
             r.getRenderData().sort(eyePosX, eyePosY, eyePosZ, pass0, pass1);
         }
-    
+    }
+
     private void initIndexBuffers() {
         loadedRegionsList.clear();
         loadedRegionsList.addAll(loadedRegionsMap.values());

@@ -3,8 +3,7 @@ package makamys.neodymium.renderer;
 import java.util.ArrayList;
 import java.util.List;
 
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
+
 import makamys.neodymium.util.Util;
 
 

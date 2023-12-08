@@ -106,7 +106,6 @@ public class ChunkMesh extends Mesh {
         FLAGS.hasColor = ((TessellatorAccessor) t).isHasColor();
         
         int verticesPerPrimitive = ((TessellatorAccessor) t).getDrawMode() == GL11.GL_QUADS ? 4 : 3;
-        int tessellatorVertexSize = 8;
         
         int tessellatorVertexSize = Compat.RPLE() ? 12 : 8;
         
