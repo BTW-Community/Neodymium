@@ -1,27 +1,27 @@
 package makamys.neodymium.mixin;
-
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
+import org.lwjgl.opengl.GL11;
+import org.spongepowered.asm.mixin.injection.Group;
 
 import net.minecraft.src.*;
-import org.lwjgl.opengl.GL11;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Group;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.google.common.collect.Lists;
-
+import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.ducks.ITessellator;
 import makamys.neodymium.ducks.IWorldRenderer;
 import makamys.neodymium.renderer.ChunkMesh;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import makamys.neodymium.renderer.NeoRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Collections;
+import java.util.List;
 import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 /** Inserts hooks in WorldRenderer to listen for changes, and to grab the tessellator data right before rendering. */
@@ -32,7 +32,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     public boolean isInFrustum;
     @Shadow
     public boolean[] skipRenderPass;
-
+    
     @Shadow
     public boolean needsUpdate;
 
@@ -41,14 +41,15 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     @Shadow private int glRenderList;
 
     @Shadow protected abstract void setupGLTranslation();
+    
+    private boolean nd$savedDrawnStatus;
 
     @Shadow public int posX;
     @Shadow public int posY;
     @Shadow public int posZ;
-    private boolean nd$savedDrawnStatus;
-
+    
     private List<ChunkMesh> nd$chunkMeshes;
-
+    
     @Inject(method = {"updateRenderer"}, at = @At(value = "HEAD"))
     private void preUpdateRenderer(CallbackInfo ci) {
         preUpdateRenderer(false);
@@ -71,7 +72,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             }
         }
     }
-
+    
     @Inject(method = {"updateRenderer"}, at = @At(value = "RETURN"))
     private void postUpdateRenderer(CallbackInfo ci) {
         postUpdateRenderer(false);
@@ -202,27 +203,27 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             Neodymium.renderer.onWorldRendererChanged(WorldRenderer.class.cast(this), NeoRenderer.WorldRendererChange.DELETED);
         }
     }
-
+    
     @Override
     public List<ChunkMesh> getChunkMeshes() {
         return nd$chunkMeshes;
     }
-
+    
     @Inject(method = "updateInFrustum", at = @At(value = "HEAD"))
     private void preUpdateInFrustum(CallbackInfo ci) {
         saveDrawnStatus();
     }
-
+    
     @Inject(method = "updateInFrustum", at = @At(value = "RETURN"))
     private void postUpdateInFrustum(CallbackInfo ci) {
         notifyIfDrawnStatusChanged();
     }
-
+    
     @Unique
     private void saveDrawnStatus() {
         nd$savedDrawnStatus = isDrawn();
     }
-
+    
     @Unique
     private void notifyIfDrawnStatusChanged() {
         boolean drawn = isDrawn();
@@ -230,10 +231,14 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             Neodymium.renderer.onWorldRendererChanged(WorldRenderer.class.cast(this), drawn ? NeoRenderer.WorldRendererChange.VISIBLE : NeoRenderer.WorldRendererChange.INVISIBLE);
         }
     }
-
+    
     @Override
     public boolean isDrawn() {
-        return isInFrustum && (!skipRenderPass[0] || !skipRenderPass[1]);
+        if (!(skipRenderPass[0] && skipRenderPass[1]))
+            return true;
+        if (!Compat.isShaders())
+            return isInFrustum;
+        return true;
     }
 
 
