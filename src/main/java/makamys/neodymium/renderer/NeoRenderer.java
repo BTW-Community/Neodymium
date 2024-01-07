@@ -104,9 +104,10 @@ public class NeoRenderer {
     
     Vector4f transformedOrigin = new Vector4f();
     
-    public void preRenderSortedRenderers(int renderPass, double alpha, WorldRenderer[] sortedWorldRenderers) {
-        if(hasInited) {
-            if(renderPass == 0) {
+    public int preRenderSortedRenderers(int renderPass, double alpha, WorldRenderer[] sortedWorldRenderers) {
+        int rendered = 0;
+        if (hasInited) {
+            if (renderPass == 0) {
                 renderedMeshes = 0;
                 renderedQuads = 0;
                 
@@ -149,11 +150,12 @@ public class NeoRenderer {
             if(rendererActive && renderWorld) {
                 Minecraft.getMinecraft().entityRenderer.enableLightmap(alpha);
                 
-                render(renderPass, alpha);
+                rendered += render(renderPass, alpha);
                 
                 Minecraft.getMinecraft().entityRenderer.disableLightmap(alpha);
             }
         }
+        return rendered;
     }
     
     public void onRenderTickEnd() {
@@ -285,10 +287,10 @@ public class NeoRenderer {
     Matrix4f modelViewMatrixInv = new Matrix4f();
     Matrix4f projMatrix = new Matrix4f();
     
-    private void render(int pass, double alpha) {
+    private int render(int pass, double alpha) {
         int shader = getShaderProgram(pass);
         
-        if(shader == 0) return;
+        if(shader == 0) return 0;
         
         glBindVertexArray(VAO);    
         glUseProgram(shader);
@@ -301,10 +303,12 @@ public class NeoRenderer {
         int u_renderOffset = glGetUniformLocation(getShaderProgram(pass), "renderOffset");
         
         int oldLimit = piFirst[pass].limit();
-        
+
+        int rendered = 0;
         int order = pass == 0 ? 1 : -1;
         for(int regionI = order == 1 ? 0 : loadedRegionsList.size() - 1; regionI >= 0 && regionI < loadedRegionsList.size(); regionI += order) {
             NeoRegion.RenderData region = loadedRegionsList.get(regionI).getRenderData();
+            rendered += region.batchLimit[pass] - region.batchFirst[pass];
             Util.setPositionAndLimit(piFirst[pass], region.batchFirst[pass], region.batchLimit[pass]);
             Util.setPositionAndLimit(piCount[pass], region.batchFirst[pass], region.batchLimit[pass]);
             
@@ -320,6 +324,7 @@ public class NeoRenderer {
         
         glBindVertexArray(0);
         glUseProgram(0);
+        return rendered;
     }
     
     private void updateGLValues() {
