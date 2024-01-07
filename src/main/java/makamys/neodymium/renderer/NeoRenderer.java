@@ -1,4 +1,8 @@
 package makamys.neodymium.renderer;
+
+import com.falsepattern.falsetweaks.api.triangulator.VertexAPI;
+import com.falsepattern.rple.api.client.RPLELightMapUtil;
+import com.falsepattern.rple.api.client.RPLEShaderConstants;
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
@@ -101,14 +105,14 @@ public class NeoRenderer {
     }
 
     Vector4f transformedOrigin = new Vector4f();
-    
+
     public int preRenderSortedRenderers(int renderPass, double alpha, WorldRenderer[] sortedWorldRenderers) {
         int rendered = 0;
         if (hasInited) {
             if (renderPass == 0) {
                 renderedMeshes = 0;
                 renderedQuads = 0;
-                
+
                 mainLoop();
                 if (Minecraft.getMinecraft().currentScreen == null) {
                     handleKeyboard();
@@ -116,40 +120,40 @@ public class NeoRenderer {
                 if (mem.getCoherenceRate() < 0.95f || frameCount % 4 == 0) {
                     mem.runGC(false);
                 }
-                
+
                 if (rendererActive && renderWorld) {
                     updateGLValues();
-                    
+
                     transformedOrigin.set(0, 0, 0, 1);
                     Matrix4f.transform(modelViewMatrixInv, transformedOrigin, transformedOrigin);
-                    
+
                     Entity rve = Minecraft.getMinecraft().renderViewEntity;
-                    
+
                     eyePosX = rve.lastTickPosX + (rve.posX - rve.lastTickPosX) * alpha;
                     eyePosY = rve.lastTickPosY + (rve.posY - rve.lastTickPosY) * alpha + rve.getEyeHeight();
                     eyePosZ = rve.lastTickPosZ + (rve.posZ - rve.lastTickPosZ) * alpha;
-                    
+
                     eyePosXT = eyePosX + transformedOrigin.x;
                     eyePosYT = eyePosY + transformedOrigin.y;
                     eyePosZT = eyePosZ + transformedOrigin.z;
-                    
+
                     eyePosXTDiv = Math.floorDiv((int) Math.floor(eyePosXT), 16);
                     eyePosYTDiv = Math.floorDiv((int) Math.floor(eyePosYT), 16);
                     eyePosZTDiv = Math.floorDiv((int) Math.floor(eyePosZT), 16);
-                    
+
                     sort(frameCount % 100 == 0, frameCount % Config.sortFrequency == 0);
-                    
+
                     initIndexBuffers();
                 }
-                
+
                 frameCount++;
             }
-            
+
             if (rendererActive && renderWorld) {
                 Minecraft.getMinecraft().entityRenderer.enableLightmap((double) alpha);
-                
+
                 rendered += render(renderPass, alpha);
-                
+
                 Minecraft.getMinecraft().entityRenderer.disableLightmap((double) alpha);
             }
         }
@@ -428,7 +432,7 @@ public class NeoRenderer {
     }
 
     /**
-     * @implSpec The attributes here need to be kept in sync with {@link MeshQuad#writeToBuffer(BufferWriter)}
+     * @implSpec The attributes here need to be kept in sync with {@link MeshQuad#writeToBuffer(BufferWriter, int)}
      */
     public boolean init() {
         // The average mesh is 60 KB. Let's be safe and assume 8 KB per mesh.
@@ -445,17 +449,27 @@ public class NeoRenderer {
             attributes.addAttribute("TEXTURE", 2, 4, GL_FLOAT);
         }
         attributes.addAttribute("COLOR", 4, 1, GL_UNSIGNED_BYTE);
+        if (Compat.RPLE()) {
+            attributes.addAttribute("BRIGHTNESS_RED", 2, 2, GL_SHORT);
+        } else {
         attributes.addAttribute("BRIGHTNESS", 2, 2, GL_SHORT);
+        }
         if (Compat.isShaders()) {
             attributes.addAttribute("ENTITY_DATA_1", 1, 4, GL_UNSIGNED_INT);
             attributes.addAttribute("ENTITY_DATA_2", 1, 4, GL_UNSIGNED_INT);
             attributes.addAttribute("NORMAL", 3, 4, GL_FLOAT);
             attributes.addAttribute("TANGENT", 4, 4, GL_FLOAT);
             attributes.addAttribute("MIDTEXTURE", 2, 4, GL_FLOAT);
-        } else if (Compat.RPLE()) {
-            attributes.addAttribute("BRIGHTNESS_RED", 2, 2, GL_SHORT);
+            if (Compat.RPLE()) {
             attributes.addAttribute("BRIGHTNESS_GREEN", 2, 2, GL_SHORT);
             attributes.addAttribute("BRIGHTNESS_BLUE", 2, 2, GL_SHORT);
+                attributes.addAttribute("EDGE_TEX", 2, 4, GL_FLOAT);
+        }
+        } else {
+            if (Compat.RPLE()) {
+                attributes.addAttribute("BRIGHTNESS_GREEN", 2, 2, GL_SHORT);
+                attributes.addAttribute("BRIGHTNESS_BLUE", 2, 2, GL_SHORT);
+            }
         }
 
         reloadShader();
@@ -477,7 +491,12 @@ public class NeoRenderer {
         // tangent    4 floats 16 bytes offset 48
         // midtexture 2 floats  8 bytes offset 64
         if (Compat.isShaders()) {
-            var stride = 72;
+            int stride;
+            if (Compat.FalseTweaks()) {
+                stride = VertexAPI.recomputeVertexInfo(18, 4);
+            } else {
+                stride = 72;
+            }
             var entityAttrib = 10;
             var midTexCoordAttrib = 11;
             var tangentAttrib = 12;
@@ -520,6 +539,17 @@ public class NeoRenderer {
 
             ARBVertexShader.glVertexAttribPointerARB(midTexCoordAttrib, 2, GL11.GL_FLOAT, false, stride, 64);
             ARBVertexShader.glEnableVertexAttribArrayARB(midTexCoordAttrib);
+
+            if (Compat.RPLE()) {
+                RPLELightMapUtil.enableVertexPointersVBO();
+                ARBVertexShader.glVertexAttribPointerARB(RPLEShaderConstants.edgeTexCoordAttrib,
+                                                         2,
+                                                         GL_FLOAT,
+                                                         false,
+                                                         stride,
+                                                         80);
+                ARBVertexShader.glEnableVertexAttribArrayARB(RPLEShaderConstants.edgeTexCoordAttrib);
+            }
         } else {
             attributes.enable();
         }
