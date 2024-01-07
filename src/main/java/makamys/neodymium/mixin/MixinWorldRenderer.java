@@ -1,6 +1,5 @@
 package makamys.neodymium.mixin;
 import java.util.HashSet;
-import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.injection.Group;
 
 import net.minecraft.src.*;
@@ -11,13 +10,15 @@ import makamys.neodymium.Neodymium;
 import makamys.neodymium.ducks.ITessellator;
 import makamys.neodymium.ducks.IWorldRenderer;
 import makamys.neodymium.renderer.ChunkMesh;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import makamys.neodymium.renderer.NeoRenderer;
+
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Collections;
@@ -43,17 +44,17 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     @Shadow protected abstract void setupGLTranslation();
     
     private boolean nd$savedDrawnStatus;
+    
+    private List<ChunkMesh> nd$chunkMeshes;
 
     @Shadow public int posX;
     @Shadow public int posY;
-    @Shadow public int posZ;
-    
-    private List<ChunkMesh> nd$chunkMeshes;
     
     @Inject(method = {"updateRenderer"}, at = @At(value = "HEAD"))
     private void preUpdateRenderer(CallbackInfo ci) {
         preUpdateRenderer(false);
     }
+    @Shadow public int posZ;
 
     /*@Inject(method = {"updateRendererSort"}, at = @At(value = "HEAD"))
     private void preUpdateRendererSort(CallbackInfo ci) {
@@ -115,37 +116,6 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             ChunkMesh.setCaptureTarget(cm);
         }
     }
-
-    @Group(min = 1, max = 1, name = "prePreRenderBlocks")
-    @Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V", ordinal = 0, remap = false), locals = LocalCapture.CAPTURE_FAILSOFT, require = 0)
-    private void prePreRenderBlocks1(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, int var8, ChunkCache var9, RenderBlocks var10, int pass) {
-        if(Neodymium.isActive()) {
-            ((ITessellator) Tessellator.instance).enableMeshCapturing(true);
-            ChunkMesh cm = new ChunkMesh((WorldRenderer)(Object)this, pass);
-            nd$chunkMeshes.set(pass, cm);
-            ChunkMesh.setCaptureTarget(cm);
-        }
-    }
-
-
-    @Redirect(method = "updateRenderer",
-              at = @At(value = "INVOKE",
-                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
-              require = 1)
-    private void noNewList(int list, int mode) {
-        if (!Neodymium.isActive()) {
-            GL11.glNewList(list, mode);
-        }
-    }
-
-    @Redirect(method = "updateRenderer",
-              at = @At(value = "INVOKE",
-                       target = "Lorg/lwjgl/opengl/GL11;glEndList()V"),
-              require = 1)
-    private void noEndList() {
-        if (!Neodymium.isActive())
-            GL11.glEndList();
-    }
     
     /*@Inject(method = "postRenderBlocks", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/Tessellator;draw()I"))
     private void prePostRenderBlocks(int pass, EntityLivingBase entity, CallbackInfo ci) {
@@ -178,16 +148,6 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
         }
     }
 
-    @Group(min = 1, max = 1, name = "postPostRenderBlocks")
-    @Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lnet/minecraft/src/Tessellator;setTranslation(DDD)V", shift = At.Shift.AFTER, ordinal = 1), locals = LocalCapture.CAPTURE_FAILSOFT)
-    private void postPostRenderBlocks1(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, int var8, ChunkCache var9, RenderBlocks var10, int pass) {
-        if(Neodymium.isActive()) {
-            nd$chunkMeshes.get(pass).finishConstruction();
-            ((ITessellator)Tessellator.instance).enableMeshCapturing(false);
-            ChunkMesh.setCaptureTarget(null);
-        }
-    }
-
     /*@Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lnet/minecraft/src/Tessellator;setTranslation(DDD)V", shift = At.Shift.BY, ordinal = 1, by = 3), locals = LocalCapture.CAPTURE_FAILHARD)
     private void postPostRenderBlocks22(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, byte var8, ChunkCache var9, RenderBlocks var10, int pass) {
         if(Neodymium.isActive()) {
@@ -203,6 +163,17 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             Neodymium.renderer.onWorldRendererChanged(WorldRenderer.class.cast(this), NeoRenderer.WorldRendererChange.DELETED);
         }
     }
+
+    @Group(min = 1, max = 1, name = "prePreRenderBlocks")
+    @Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V", ordinal = 0, remap = false), locals = LocalCapture.CAPTURE_FAILSOFT, require = 0)
+    private void prePreRenderBlocks1(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, int var8, ChunkCache var9, RenderBlocks var10, int pass) {
+        if(Neodymium.isActive()) {
+            ((ITessellator) Tessellator.instance).enableMeshCapturing(true);
+            ChunkMesh cm = new ChunkMesh((WorldRenderer)(Object)this, pass);
+            nd$chunkMeshes.set(pass, cm);
+            ChunkMesh.setCaptureTarget(cm);
+        }
+    }
     
     @Override
     public List<ChunkMesh> getChunkMeshes() {
@@ -213,10 +184,40 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     private void preUpdateInFrustum(CallbackInfo ci) {
         saveDrawnStatus();
     }
+
+
+    @Redirect(method = "updateRenderer",
+              at = @At(value = "INVOKE",
+                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
+              require = 1)
+    private void noNewList(int list, int mode) {
+        if (!Neodymium.isActive()) {
+            GL11.glNewList(list, mode);
+        }
+    }
+
+    @Group(min = 1, max = 1, name = "postPostRenderBlocks")
+    @Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lnet/minecraft/src/Tessellator;setTranslation(DDD)V", shift = At.Shift.AFTER, ordinal = 1), locals = LocalCapture.CAPTURE_FAILSOFT)
+    private void postPostRenderBlocks1(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, int var8, ChunkCache var9, RenderBlocks var10, int pass) {
+        if(Neodymium.isActive()) {
+            nd$chunkMeshes.get(pass).finishConstruction();
+            ((ITessellator)Tessellator.instance).enableMeshCapturing(false);
+            ChunkMesh.setCaptureTarget(null);
+        }
+    }
     
     @Inject(method = "updateInFrustum", at = @At(value = "RETURN"))
     private void postUpdateInFrustum(CallbackInfo ci) {
         notifyIfDrawnStatusChanged();
+    }
+
+    @Redirect(method = "updateRenderer",
+              at = @At(value = "INVOKE",
+                       target = "Lorg/lwjgl/opengl/GL11;glEndList()V"),
+              require = 1)
+    private void noEndList() {
+        if (!Neodymium.isActive())
+            GL11.glEndList();
     }
     
     @Unique

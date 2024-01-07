@@ -1,5 +1,4 @@
 package makamys.neodymium.renderer;
-
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
@@ -9,10 +8,10 @@ import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.*;
 import makamys.neodymium.util.Util;
 import net.minecraft.src.*;
-import org.lwjgl.BufferUtils;
 
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
 import makamys.neodymium.mixin.PlayerControllerMPAccessor;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.ARBVertexShader;
 import org.lwjgl.opengl.GL11;
@@ -32,10 +31,10 @@ import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL14.glMultiDrawArrays;
 import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.glBindBuffer;
-import net.minecraft.src.*;
-import net.minecraft.src.Minecraft;
 import static org.lwjgl.opengl.GL20.*;
+import net.minecraft.src.Minecraft;
 import static org.lwjgl.opengl.GL30.*;
+import net.minecraft.src.*;
 
 /**
  * The main renderer class.
@@ -285,30 +284,29 @@ public class NeoRenderer {
     Matrix4f modelViewMatrix = new Matrix4f();
     Matrix4f modelViewMatrixInv = new Matrix4f();
     Matrix4f projMatrix = new Matrix4f();
-    
-    private int render(int pass, double alpha) {
-        int shader = getShaderProgram(pass);
-        
-        if (shader == 0) return 0;
-        
-        glBindVertexArray(VAO);    
 
+    private int render(int pass, double alpha) {
         if (!Compat.isShaders()) {
+        int shader = getShaderProgram(pass);
+
+        if (shader == 0) return 0;
             glUseProgram(shader);
             updateUniforms(alpha, pass);
         }
-        
+
+        glBindVertexArray(VAO);
+
         if (isWireframeEnabled()) {
             GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
         }
-        
+
         int u_renderOffset = -1;
         if (!Compat.isShaders()) {
             u_renderOffset = glGetUniformLocation(getShaderProgram(pass), "renderOffset");
         }
-        
+
         int oldLimit = piFirst[pass].limit();
-        
+
         int rendered = 0;
         int order = pass == 0 ? 1 : -1;
         for (int regionI = order == 1 ? 0 : loadedRegionsList.size() - 1; regionI >= 0 && regionI < loadedRegionsList.size(); regionI += order) {
@@ -316,7 +314,7 @@ public class NeoRenderer {
             rendered += region.batchLimit[pass] - region.batchFirst[pass];
             Util.setPositionAndLimit(piFirst[pass], region.batchFirst[pass], region.batchLimit[pass]);
             Util.setPositionAndLimit(piCount[pass], region.batchFirst[pass], region.batchLimit[pass]);
-            
+
             if (Compat.isShaders()) {
                 GL11.glMatrixMode(GL_MODELVIEW);
 
@@ -334,7 +332,7 @@ public class NeoRenderer {
 
             if (Compat.isShaders())
                 GL11.glPopMatrix();
-            }
+        }
         Util.setPositionAndLimit(piFirst[pass], 0, oldLimit);
         Util.setPositionAndLimit(piCount[pass], 0, oldLimit);
 
