@@ -3,8 +3,9 @@ package makamys.neodymium.mixin;
 import net.minecraft.src.EntityLiving;
 import net.minecraft.src.EntityLivingBase;
 import net.minecraft.src.RenderGlobal;
-import net.minecraft.src.WorldRenderer;
+
 import org.spongepowered.asm.mixin.Mixin;
+import net.minecraft.src.WorldRenderer;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -22,7 +23,10 @@ abstract class MixinRenderGlobal {
     
     private boolean nd$isInsideUpdateRenderers;
     
-    @Inject(method = "renderAllRenderLists", at = @At(value = "HEAD"), cancellable = true)
+    @Inject(method = "renderAllRenderLists",
+            at = @At(value = "HEAD"),
+            cancellable = true,
+            require = 1)
     private void blockVanillaChunkRendering(int p1, double p2, CallbackInfo ci) {
         if(!Neodymium.shouldRenderVanillaWorld()) {
             ci.cancel();
@@ -48,13 +52,17 @@ abstract class MixinRenderGlobal {
     }*/
 
     
-    @Inject(method = "loadRenderers", at = @At(value = "HEAD"))
+    @Inject(method = "loadRenderers",
+            at = @At(value = "HEAD"),
+            require = 1)
     public void preLoadRenderers(CallbackInfo ci) {
         Neodymium.destroyRenderer();
     }
     
-    @Inject(method = "updateRenderers", at = @At(value = "RETURN"))
-    public void speedUpChunkUpdatesForDebug(EntityLivingBase entityLivingBase, boolean bl, CallbackInfoReturnable<Boolean> cir) {
+    @Inject(method = "updateRenderers",
+            at = @At(value = "RETURN"),
+            require = 1)
+    public void speedUpChunkUpdatesForDebug(EntityLivingBase entity, boolean flag, CallbackInfoReturnable<Boolean> cir) {
         if(Neodymium.isActive() && !nd$isInsideUpdateRenderers) {
             nd$isInsideUpdateRenderers = true;
             for(int i = 0; i < Neodymium.renderer.rendererSpeedup; i++) {
