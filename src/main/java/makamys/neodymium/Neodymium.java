@@ -17,17 +17,31 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.minecraft.src.EntityPlayer;
 import net.minecraft.src.World;
+import cpw.mods.fml.common.SidedProxy;
+import net.minecraft.src.Minecraft;
 import makamys.neodymium.Compat.Warning;
 import makamys.neodymium.command.NeodymiumCommand;
 import makamys.neodymium.config.Config;
-import net.minecraft.src.Minecraft;
 import makamys.neodymium.renderer.NeoRenderer;
 import makamys.neodymium.util.ChatUtil;
+import makamys.neodymium.util.Proxy;
 import makamys.neodymium.util.WarningHelper;
 
 public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 {
     public static Neodymium instance = new Neodymium();
+    
+    @Mod(modid = MODID, version = VERSION, guiFactory = "makamys.neodymium.config.GuiFactory")
+    public static class ModContainer {
+        @SidedProxy(serverSide = "makamys.neodymium.util.Proxy$NullProxy", clientSide = "makamys.neodymium.Neodymium")
+        private static Proxy proxy;
+        @EventHandler
+        public void construct(FMLConstructionEvent event) { proxy.construct(event); }     
+        @EventHandler
+        public void preInit(FMLPreInitializationEvent event) { proxy.preInit(event); }
+        @EventHandler
+        public void init(FMLInitializationEvent event) { proxy.init(event); }
+    }
     
     private static final Config.ReloadInfo CONFIG_RELOAD_INFO = new Config.ReloadInfo();
 
@@ -281,42 +295,6 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
         return !isActive() || (isActive() && renderer.renderWorld && !renderer.rendererActive);
     }
 
-    public static String modifySplash(String splash) {
-        if(splash.equals("OpenGL 1.2!")) {
-            return "OpenGL 3.3 (if supported)!";
-        } else {
-            return splash;
-        }
-    }
-
-    public static void destroyRenderer() {
-        if(renderer != null) {
-            renderer.destroy();
-            renderer = null;
-        }
-        rendererWorld = null;
-    }
-    
-    public static Pair<List<Warning>, List<Warning>> showCompatStatus(boolean statusCommand) {
-        List<Warning> warns = new ArrayList<>();
-        List<Warning> criticalWarns = new ArrayList<>();
-        
-        Compat.getCompatibilityWarnings(warns, criticalWarns, statusCommand);
-        
-        if(!criticalWarns.isEmpty() && !Config.ignoreIncompatibilities) {
-            criticalWarns.add(new Warning("Neodymium has been disabled due to a critical incompatibility."));
-        }
-        
-        for(Warning warn : warns) {
-            LOGGER.log(System.Logger.Level.WARNING, warn.text);
-        }
-        for(Warning criticalWarn : criticalWarns) {
-            LOGGER.log(System.Logger.Level.WARNING, "Critical: " + criticalWarn.text);
-        }
-        
-        return new Pair(warns, criticalWarns);
-    }
-
     @Override
     public void onInitialize() {
 
@@ -356,5 +334,41 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
         public String toString() {
             return "Pair(" + left + ", " + right + ")";
         }
+    }
+
+    public static String modifySplash(String splash) {
+        if(splash.equals("OpenGL 1.2!")) {
+            return "OpenGL 3.3 (if supported)!";
+        } else {
+            return splash;
+        }
+    }
+
+    public static void destroyRenderer() {
+        if(renderer != null) {
+            renderer.destroy();
+            renderer = null;
+        }
+        rendererWorld = null;
+    }
+    
+    public static Pair<List<Warning>, List<Warning>> showCompatStatus(boolean statusCommand) {
+        List<Warning> warns = new ArrayList<>();
+        List<Warning> criticalWarns = new ArrayList<>();
+        
+        Compat.getCompatibilityWarnings(warns, criticalWarns, statusCommand);
+        
+        if(!criticalWarns.isEmpty() && !Config.ignoreIncompatibilities) {
+            criticalWarns.add(new Warning("Neodymium has been disabled due to a critical incompatibility."));
+        }
+        
+        for(Warning warn : warns) {
+            LOGGER.log(System.Logger.Level.WARNING, warn.text);
+        }
+        for(Warning criticalWarn : criticalWarns) {
+            LOGGER.log(System.Logger.Level.WARNING, "Critical: " + criticalWarn.text);
+        }
+        
+        return new Pair(warns, criticalWarns);
     }
 }
