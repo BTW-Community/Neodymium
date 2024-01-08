@@ -17,7 +17,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.minecraft.src.EntityPlayer;
 import net.minecraft.src.World;
-import cpw.mods.fml.common.SidedProxy;
 import net.minecraft.src.Minecraft;
 import makamys.neodymium.Compat.Warning;
 import makamys.neodymium.command.NeodymiumCommand;
@@ -31,7 +30,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 {
     public static Neodymium instance = new Neodymium();
     
-    @Mod(modid = MODID, version = VERSION, guiFactory = "makamys.neodymium.config.GuiFactory")
+    /*@Mod(modid = MODID, version = VERSION, guiFactory = "makamys.neodymium.config.GuiFactory")
     public static class ModContainer {
         @SidedProxy(serverSide = "makamys.neodymium.util.Proxy$NullProxy", clientSide = "makamys.neodymium.Neodymium")
         private static Proxy proxy;
@@ -41,7 +40,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
         public void preInit(FMLPreInitializationEvent event) { proxy.preInit(event); }
         @EventHandler
         public void init(FMLInitializationEvent event) { proxy.init(event); }
-    }
+    }*/
     
     private static final Config.ReloadInfo CONFIG_RELOAD_INFO = new Config.ReloadInfo();
 
