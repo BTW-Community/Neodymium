@@ -1,29 +1,29 @@
 package makamys.neodymium;
 
 import static makamys.neodymium.Constants.LOGGER;
+import java.util.Arrays;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
-import makamys.neodymium.mixin.ServerConfigurationManagerAccessor;
 import makamys.neodymium.renderer.compat.RenderUtil;
 import makamys.neodymium.renderer.compat.RenderUtilRPLE;
+import makamys.neodymium.renderer.compat.RenderUtilShaderRPLE;
 import makamys.neodymium.renderer.compat.RenderUtilShaders;
 import makamys.neodymium.renderer.compat.RenderUtilVanilla;
+
+import makamys.neodymium.mixin.ServerConfigurationManagerAccessor;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.minecraft.src.EntityPlayer;
 import net.minecraft.src.World;
-
-
 import makamys.neodymium.Compat.Warning;
 import makamys.neodymium.command.NeodymiumCommand;
 import makamys.neodymium.config.Config;
+import net.minecraft.src.Minecraft;
 import makamys.neodymium.renderer.NeoRenderer;
 import makamys.neodymium.util.ChatUtil;
 import makamys.neodymium.util.WarningHelper;
-import net.minecraft.src.Minecraft;
 
 public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 {
@@ -34,10 +34,10 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     private boolean renderDebugText = false;
     
     public static NeoRenderer renderer;
-    
-    private static World rendererWorld;
 
     public static RenderUtil util;
+    
+    private static World rendererWorld;
     
     /*@EventHandler
     public void preInit(FMLConstructionEvent event) {
@@ -84,7 +84,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     	    List<Warning> criticalWarns = warnsAndCriticalWarns.getRight();
     	    
     	    if(criticalWarns.isEmpty() || Config.ignoreIncompatibilities) {
-                /*boolean rple = Compat.isRPLEModPresent();
+                boolean rple = Compat.isRPLEModPresent();
                 boolean optiFineShaders = Compat.isOptiFineShadersEnabled();
                 if (rple && optiFineShaders) {
                     util = RenderUtilShaderRPLE.INSTANCE;
@@ -94,8 +94,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
                     util = RenderUtilRPLE.INSTANCE;
                 } else {
                     util = RenderUtilVanilla.INSTANCE;
-                }*/
-                util = RenderUtilVanilla.INSTANCE;
+                }
     	        renderer = new NeoRenderer(newWorld);
     	        renderer.hasIncompatibilities = !warns.isEmpty() || !criticalWarns.isEmpty();
     	    }
