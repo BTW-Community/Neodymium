@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
+import lombok.val;
 import makamys.neodymium.renderer.compat.RenderUtil;
 import makamys.neodymium.renderer.compat.RenderUtilRPLE;
 import makamys.neodymium.renderer.compat.RenderUtilShaderRPLE;
@@ -97,17 +98,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     	    List<Warning> criticalWarns = warnsAndCriticalWarns.getRight();
     	    
     	    if(criticalWarns.isEmpty() || Config.ignoreIncompatibilities) {
-                boolean rple = Compat.isRPLEModPresent();
-                boolean optiFineShaders = Compat.isOptiFineShadersEnabled();
-                if (rple && optiFineShaders) {
-                    util = RenderUtilShaderRPLE.INSTANCE;
-                } else if (optiFineShaders) {
-                    util = RenderUtilShaders.INSTANCE;
-                } else if (rple) {
-                    util = RenderUtilRPLE.INSTANCE;
-                } else {
-                    util = RenderUtilVanilla.INSTANCE;
-                }
+                updateRenderUtil();
     	        renderer = new NeoRenderer(newWorld);
     	        renderer.hasIncompatibilities = !warns.isEmpty() || !criticalWarns.isEmpty();
     	    }
@@ -138,7 +129,6 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     public void onConnectToServer(ClientConnectedToServerEvent event) {
         Config.reloadConfig();
         ChatUtil.resetShownChatMessages();
-        Compat.reset();
         WarningHelper.reset();
     }*/
 
@@ -369,5 +359,24 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
         }
         
         return new Pair(warns, criticalWarns);
+    }
+
+    private static void updateRenderUtil() {
+        val hasRPLE = Compat.isRPLEModPresent();
+        val hasShaders = Compat.isOptiFineShadersEnabled();
+
+        if (hasShaders) {
+            if (hasRPLE) {
+                util = RenderUtilShaderRPLE.INSTANCE;
+            } else {
+                util = RenderUtilShaders.INSTANCE;
+            }
+        } else {
+            if (hasRPLE) {
+                util = RenderUtilRPLE.INSTANCE;
+            } else {
+                util = RenderUtilVanilla.INSTANCE;
+            }
+        }
     }
 }

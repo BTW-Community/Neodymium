@@ -3,6 +3,7 @@ package makamys.neodymium.mixin;
 import java.nio.IntBuffer;
 
 import net.minecraft.src.RenderGlobal;
+
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Dynamic;
 import org.spongepowered.asm.mixin.Mixin;

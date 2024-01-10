@@ -13,7 +13,6 @@ import makamys.neodymium.ducks.IMixinGameSettings_OptiFine;
        remap = false)
 @Pseudo
 public abstract class MixinGameSettings_OptiFine implements IMixinGameSettings_OptiFine {
-    
     @Dynamic
     @Shadow
     private int ofFogType;

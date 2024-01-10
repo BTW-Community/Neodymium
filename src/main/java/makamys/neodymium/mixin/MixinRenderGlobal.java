@@ -17,13 +17,13 @@ import makamys.neodymium.Neodymium;
 
 /** Blocks vanilla chunk rendering while NeoRenderer is active. */
 @Mixin(RenderGlobal.class)
-abstract class MixinRenderGlobal { 
-    
+abstract class MixinRenderGlobal {
+    @Unique
+    private boolean nd$isInsideUpdateRenderers;
+
     @Shadow
     private WorldRenderer[] sortedWorldRenderers;
-    
-    private boolean nd$isInsideUpdateRenderers;
-    
+
     @Inject(method = "renderAllRenderLists",
             at = @At(value = "HEAD"),
             cancellable = true,
