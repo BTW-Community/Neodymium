@@ -6,6 +6,7 @@ import net.minecraft.src.*;
 
 import com.google.common.collect.Lists;
 import makamys.neodymium.Compat;
+import makamys.neodymium.Constants;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.ducks.ITessellator;
 import makamys.neodymium.ducks.IWorldRenderer;
@@ -59,9 +60,12 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
 
     @Shadow public int posX;
     
-    private boolean nd$savedDrawnStatus;
-    
-    private List<ChunkMesh> nd$chunkMeshes;
+    @Inject(method = {"updateRenderer"},
+            at = @At(value = "RETURN"),
+            require = 1)
+    private void postUpdateRenderer(CallbackInfo ci) {
+        postUpdateRenderer(false);
+    }
     @Shadow public int posY;
     
     /*@Inject(method = "postRenderBlocks",
@@ -80,11 +84,25 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     /*}*/
     @Shadow public int posZ;
     
-    @Inject(method = {"updateRenderer"},
-            at = @At(value = "HEAD"),
-            require = 1)
-    private void preUpdateRenderer(CallbackInfo ci) {
-        preUpdateRenderer(false);
+    private boolean nd$savedDrawnStatus;
+    
+    private List<ChunkMesh> nd$chunkMeshes;
+
+    /*@Inject(method = {"updateRendererSort"}, at = @At(value = "RETURN"))
+    private void postUpdateRendererSort(CallbackInfo ci) {
+        postUpdateRenderer(true);
+    }*/
+
+    @Unique
+    private void postUpdateRenderer(boolean sort) {
+        notifyIfDrawnStatusChanged();
+
+        if(Neodymium.isActive()) {
+            if(nd$chunkMeshes != null) {
+                Neodymium.renderer.onWorldRendererPost(WorldRenderer.class.cast(this), sort);
+                Collections.fill(nd$chunkMeshes, null);
+            }
+        }
     }
     
     /*@Inject(method = "postRenderBlocks", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/Tessellator;draw()I"))
@@ -120,6 +138,13 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     }
     }
     
+    @Inject(method = {"updateRenderer"},
+            at = @At(value = "HEAD"),
+            require = 1)
+    private void preUpdateRenderer(CallbackInfo ci) {
+        preUpdateRenderer(false);
+    }
+    
     /*@Inject(method = "preRenderBlocks",
             at = @At("HEAD"),
             require = 1)
@@ -142,13 +167,6 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             ChunkMesh.setCaptureTarget(cm);
         }
     }
-    
-    @Inject(method = {"updateRenderer"},
-            at = @At(value = "RETURN"),
-            require = 1)
-    private void postUpdateRenderer(CallbackInfo ci) {
-        postUpdateRenderer(false);
-    }
 
     /*@Inject(method = {"updateRendererSort"}, at = @At(value = "HEAD"))
     private void preUpdateRendererSort(CallbackInfo ci) {
@@ -164,23 +182,6 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
                 Collections.fill(nd$chunkMeshes, null);
             } else {
                 nd$chunkMeshes = Lists.newArrayList(null, null);
-            }
-        }
-    }
-
-    /*@Inject(method = {"updateRendererSort"}, at = @At(value = "RETURN"))
-    private void postUpdateRendererSort(CallbackInfo ci) {
-        postUpdateRenderer(true);
-    }*/
-
-    @Unique
-    private void postUpdateRenderer(boolean sort) {
-        notifyIfDrawnStatusChanged();
-
-        if(Neodymium.isActive()) {
-            if(nd$chunkMeshes != null) {
-                Neodymium.renderer.onWorldRendererPost(WorldRenderer.class.cast(this), sort);
-                Collections.fill(nd$chunkMeshes, null);
             }
         }
     }
@@ -235,17 +236,6 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
             ChunkMesh.setCaptureTarget(null);
         }
     }
-
-
-    @Redirect(method = "updateRenderer",
-              at = @At(value = "INVOKE",
-                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
-              require = 1)
-    private void noNewList(int list, int mode) {
-        if (!Neodymium.isActive()) {
-            GL11.glNewList(list, mode);
-        }
-    }
     
     @Inject(method = "updateInFrustum",
             at = @At(value = "RETURN"),
@@ -254,12 +244,23 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
         notifyIfDrawnStatusChanged();
     }
 
+
+    @Redirect(method = "updateRenderer",
+              at = @At(value = "INVOKE",
+                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
+              require = 1)
+    private void noNewList(int list, int mode) {
+        if (!Neodymium.isActive() || Constants.KEEP_RENDER_LIST_LOGIC) {
+            GL11.glNewList(list, mode);
+        }
+    }
+
     @Redirect(method = "updateRenderer",
               at = @At(value = "INVOKE",
                        target = "Lorg/lwjgl/opengl/GL11;glEndList()V"),
               require = 1)
     private void noEndList() {
-        if (!Neodymium.isActive())
+        if (!Neodymium.isActive() || Constants.KEEP_RENDER_LIST_LOGIC)
             GL11.glEndList();
     }
     
