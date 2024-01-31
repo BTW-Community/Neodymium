@@ -30,7 +30,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 {
     public static Neodymium instance = new Neodymium();
     
-    /*@Mod(modid = MODID, version = VERSION, guiFactory = "makamys.neodymium.config.GuiFactory")
+    /*@Mod(modid = MODID, version = VERSION, guiFactory = "makamys.neodymium.config.GuiFactory", acceptableRemoteVersions = "*")
     public static class ModContainer {
         @SidedProxy(serverSide = "makamys.neodymium.util.Proxy$NullProxy", clientSide = "makamys.neodymium.Neodymium")
         private static Proxy proxy;
@@ -290,10 +290,6 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
         }
     }
 
-    public static boolean shouldRenderVanillaWorld() {
-        return !isActive() || (isActive() && renderer.renderWorld && !renderer.rendererActive);
-    }
-
     @Override
     public void onInitialize() {
 
@@ -333,6 +329,10 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
         public String toString() {
             return "Pair(" + left + ", " + right + ")";
         }
+    }
+
+    public static boolean shouldRenderVanillaWorld() {
+        return !isActive() || (isActive() && renderer.renderWorld && !renderer.rendererActive);
     }
 
     public static String modifySplash(String splash) {
