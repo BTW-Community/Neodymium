@@ -12,6 +12,7 @@ import net.minecraft.src.*;
 
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
 import makamys.neodymium.mixin.PlayerControllerMPAccessor;
+import net.minecraft.client.renderer.RenderGlobal;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.ARBVertexShader;
@@ -141,6 +142,10 @@ public class NeoRenderer {
                     sort(frameCount % 100 == 0, frameCount % Config.sortFrequency == 0);
 
                     initIndexBuffers();
+                    
+                    if(!Constants.KEEP_RENDER_LIST_LOGIC) {
+                        updateRenderGlobalStats();
+                    }
                 }
 
                 frameCount++;
@@ -201,7 +206,7 @@ public class NeoRenderer {
                         for (int j = piCount[i].position() - meshes; j < piCount[i].position(); j++) {
                             renderedQuads += piCount[i].get(j) / 4;
                         }
-                        if(Compat.isHodgepodgeSpeedupAnimationsEnabled() && !Constants.KEEP_RENDER_LIST_LOGIC) {
+                        if(Compat.isHodgepodgeSpeedupAnimationsEnabled() && !Constants.KEEP_RENDER_LIST_LOGIC) { 
                             // Hodgepodge hooks this method to decide what animations to play, make sure it runs
                             wr.getGLCallListForPass(i);
                         }
@@ -227,6 +232,26 @@ public class NeoRenderer {
             }
         }
         return false;
+    }
+    
+    private static void updateRenderGlobalStats() {
+        // Normally renderSortedRenderers does this, but we cancelled it
+        
+        RenderGlobal rg = Minecraft.getMinecraft().renderGlobal;
+        
+        for(WorldRenderer wr : rg.sortedWorldRenderers) {
+            ++rg.renderersLoaded;
+
+            if (wr.skipRenderPass[0]) {
+                ++rg.renderersSkippingRenderPass;
+            } else if (!wr.isInFrustum) {
+                ++rg.renderersBeingClipped;
+            } else if (rg.occlusionEnabled && !wr.isVisible) {
+                ++rg.renderersBeingOccluded;
+            } else {
+                ++rg.renderersBeingRendered;
+            }
+        }
     }
     
     private void mainLoop() {
