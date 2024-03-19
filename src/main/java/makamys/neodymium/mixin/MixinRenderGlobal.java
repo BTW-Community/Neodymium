@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import makamys.neodymium.Constants;
+import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 
 /** Blocks vanilla chunk rendering while NeoRenderer is active. */
@@ -41,7 +41,7 @@ abstract class MixinRenderGlobal {
     public void preRenderSortedRenderers(int startRenderer, int numRenderers, int renderPass, double partialTickTime, CallbackInfoReturnable<Integer> cir) {
         if(Neodymium.isActive()) {
             int updated = Neodymium.renderer.preRenderSortedRenderers(renderPass, partialTickTime, sortedWorldRenderers);
-            if(!Constants.KEEP_RENDER_LIST_LOGIC) {
+            if(!Compat.keepRenderListLogic()) {
                 cir.setReturnValue(updated);
             }
         }
