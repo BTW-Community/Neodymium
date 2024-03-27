@@ -68,6 +68,7 @@ public class Compat {
         
         IS_HODGEPODGE_SPEEDUP_ANIMATIONS_ENABLED = checkIfHodgepodgeSpeedupAnimationsIsEnabled();
         IS_ANGELICA_SPEEDUP_ANIMATIONS_ENABLED = checkIfAngelicaSpeedupAnimationsIsEnabled();
+        LOGGER.debug("speedupAnimations compat fix will " + (isSpeedupAnimationsEnabled() ? "" : "not ") + "be enabled");
     }
     
     public static boolean enableVanillaChunkMeshes() {
@@ -106,9 +107,9 @@ public class Compat {
                 result = false;
             }
         } else {
-            LOGGER.debug("Hodgepodge is missing, treating speedupAnimations as false");
-        }
-        LOGGER.debug("Compat fix will " + (result ? "" : "not ") + "be enabled");*/
+            LOGGER.debug("Hodgepodge is missing, treating its speedupAnimations as false");
+            result = false;
+        }*/
         return Boolean.TRUE.equals(result);
     }
     
@@ -129,9 +130,9 @@ public class Compat {
                 result = false;
             }
         } else {
-            LOGGER.debug("Angelica is missing, treating speedupAnimations as false");
-        }
-        LOGGER.debug("Compat fix will " + (result ? "" : "not ") + "be enabled");*/
+            LOGGER.debug("Angelica is missing, treating its speedupAnimations as false");
+            result = false;
+        }*/
         return Boolean.TRUE.equals(result);
     }
 
