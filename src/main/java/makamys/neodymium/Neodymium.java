@@ -54,14 +54,18 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     
     /*@EventHandler
     public void preInit(FMLConstructionEvent event) {
+        if (Config.updateChecker) {
         MCLib.init();
+        }
         Compat.init();
     }*/
     
     /*@EventHandler
     public void preInit(FMLPreInitializationEvent event)
     {
+        if (Config.updateChecker) {
         MCLibModules.updateCheckAPI.submitModTask(MODID, "@UPDATE_URL@");
+        }
         
         if(VERSION.equals("@VERSION@")) {
             // Allow using config GUI in dev env
@@ -120,7 +124,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 
         if(world == getRendererWorld()) {
             onPlayerWorldChanged(null);
-        }
+    }
     }
     
     /*@SubscribeEvent
@@ -181,7 +185,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
                         Minecraft.getMinecraft().renderGlobal.loadRenderers();
                     } else if(renderer != null) {
                         renderer.reloadShader();
-                    }
+    }
                 }
             }
             /*if (Minecraft.getMinecraft().isSingleplayer() && false) {
@@ -228,8 +232,8 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
             World world = player != null ? player.worldObj : null;
             if(world != getRendererWorld()) {
                 onPlayerWorldChanged(world);
-            }
-
+    }
+    
             if(isActive()) {
                 renderer.forceRenderFog = true;
             }
@@ -261,7 +265,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
             } else if (renderDebugText && type.equals(ElementType.TEXT)) {
                 renderDebugText = false;
                 text += Arrays.toString(renderer.getDebugText(false).toArray());
-            }
+    }
         }
         return text;
     }
@@ -276,7 +280,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     public void onRenderFog() {
         if(isActive()) {
             renderer.forceRenderFog = false;
-        }
+    }
     }
 
     @Override
