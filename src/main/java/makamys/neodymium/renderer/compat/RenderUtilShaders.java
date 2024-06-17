@@ -1,9 +1,8 @@
 package makamys.neodymium.renderer.compat;
-
+import net.minecraft.src.OpenGlHelper;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.BufferWriter;
-import net.minecraft.src.OpenGlHelper;
 import org.lwjgl.opengl.ARBVertexShader;
 
 import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_BRIGHTNESS;
@@ -21,101 +20,6 @@ public class RenderUtilShaders implements RenderUtil {
     public static final RenderUtilShaders INSTANCE = new RenderUtilShaders();
 
     public static final int POLYGON_OFFSET_U = 3;
-
-    public static final int QUAD_OFFSET_U = 3;
-    public static final int QUAD_OFFSET_V = 4;
-    public static final int QUAD_OFFSET_C = 5;
-    public static final int QUAD_OFFSET_B = 6;
-    public static final int QUAD_OFFSET_E1 = 7;
-    public static final int QUAD_OFFSET_E2 = 8;
-    public static final int QUAD_OFFSET_XN = 9;
-    public static final int QUAD_OFFSET_YN = 10;
-    public static final int QUAD_OFFSET_ZN = 11;
-    public static final int QUAD_OFFSET_XT = 12;
-    public static final int QUAD_OFFSET_YT = 13;
-    public static final int QUAD_OFFSET_ZT = 14;
-    public static final int QUAD_OFFSET_WT = 15;
-    public static final int QUAD_OFFSET_UM = 16;
-    public static final int QUAD_OFFSET_VM = 17;
-
-    public static final int QUAD_OFFSET_OPTIFINE_START = QUAD_OFFSET_E1;
-    public static final int QUAD_OFFSET_OPTIFINE_END = QUAD_OFFSET_VM;
-    public static final int QUAD_OFFSET_OPTIFINE_COUNT = QUAD_OFFSET_OPTIFINE_END - QUAD_OFFSET_OPTIFINE_START + 1;
-
-    private RenderUtilShaders() {
-    }
-
-    @Override
-    public void readMeshQuad(int[] tessBuffer, int tessOffset, int[] quadBuffer, int quadOffset, float offsetX, float offsetY, float offsetZ, int drawMode, ChunkMesh.Flags flags) {
-        var tessVertexSize = vertexSizeInTessellator();
-        var quadVertexSize = vertexSizeInQuadBuffer();
-
-        int vertices = drawMode == GL_TRIANGLES ? 3 : 4;
-        for(int vi = 0; vi < vertices; vi++) {
-            int tI = tessOffset + vi * tessVertexSize;
-            int qI = quadOffset + vi * quadVertexSize;
-
-            quadBuffer[qI + QUAD_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI]) + offsetX);
-            quadBuffer[qI + QUAD_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI + 1]) + offsetY);
-            quadBuffer[qI + QUAD_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI + 2]) + offsetZ);
-
-            quadBuffer[qI + QUAD_OFFSET_U] = tessBuffer[tI + 3];
-            quadBuffer[qI + QUAD_OFFSET_V] = tessBuffer[tI + 4];
-
-            quadBuffer[qI + QUAD_OFFSET_C] = flags.hasColor ? tessBuffer[tI + 5] : DEFAULT_COLOR;
-
-            quadBuffer[qI + QUAD_OFFSET_B] = flags.hasBrightness ? tessBuffer[tI + 6] : DEFAULT_BRIGHTNESS;
-
-            System.arraycopy(tessBuffer, tI + 7, quadBuffer, qI + QUAD_OFFSET_OPTIFINE_START, QUAD_OFFSET_OPTIFINE_COUNT);
-        }
-
-
-        if(vertices == 3) {
-            // Quadrangulate!
-            int q2 = quadOffset + 2 * quadVertexSize;
-            int q3 = quadOffset + 3 * quadVertexSize;
-
-            System.arraycopy(quadBuffer, q2, quadBuffer, q3, quadVertexSize);
-        }
-    }
-
-    @Override
-    public void writeMeshQuadToBuffer(int[] meshQuadBuffer, int quadOffset, BufferWriter out, int expectedStride) {
-        var vertexSize = vertexSizeInQuadBuffer();
-        for(int vi = 0; vi < 4; vi++) {
-            int offset = quadOffset + vi * vertexSize;
-            for (int i = 0; i < vertexSize; i++) {
-                out.writeInt(meshQuadBuffer[offset + i]);
-            }
-
-            assert out.position() % expectedStride == 0;
-        }
-    }
-
-    @Override
-    public int vertexSizeInTessellator() {
-        // pos + uv + color + brightness + entityData + normal + tangent + midtexture
-        return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2;
-    }
-
-    @Override
-    public int vertexSizeInQuadBuffer() {
-        // pos + uv + color + brightness + entityData + normal + tangent + midtexture
-        return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2;
-    }
-
-    @Override
-    public void initVertexAttributes(AttributeSet attributes) {
-        attributes.addAttribute("POS", 3, 4, GL_FLOAT);
-        attributes.addAttribute("TEXTURE", 2, 4, GL_FLOAT);
-        attributes.addAttribute("COLOR", 4, 1, GL_UNSIGNED_BYTE);
-        attributes.addAttribute("BRIGHTNESS", 2, 2, GL_SHORT);
-        attributes.addAttribute("ENTITY_DATA_1", 1, 4, GL_UNSIGNED_INT);
-        attributes.addAttribute("ENTITY_DATA_2", 1, 4, GL_UNSIGNED_INT);
-        attributes.addAttribute("NORMAL", 3, 4, GL_FLOAT);
-        attributes.addAttribute("TANGENT", 4, 4, GL_FLOAT);
-        attributes.addAttribute("MIDTEXTURE", 2, 4, GL_FLOAT);
-    }
     public static final int POLYGON_OFFSET_V = 4;
     public static final int POLYGON_OFFSET_C = 5;
     public static final int POLYGON_OFFSET_B = 6;
@@ -136,20 +40,28 @@ public class RenderUtilShaders implements RenderUtil {
     public static final int POLYGON_OFFSET_OPTIFINE_COUNT = POLYGON_OFFSET_OPTIFINE_END - POLYGON_OFFSET_OPTIFINE_START + 1;
 
     @Override
-    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset]) + offsetX);
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 1]) + offsetY);
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 2]) + offsetZ);
+    public void readMeshPolygon(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, int vertices, ChunkMesh.Flags flags) {
+        var tessVertexSize = vertexSizeInTessellator();
+        var polygonVertexSize = vertexSizeInPolygonBuffer();
 
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_U] = tessBuffer[tessOffset + 3];
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_V] = tessBuffer[tessOffset + 4];
+        for(int vi = 0; vi < vertices; vi++) {
+            int tI = tessOffset + vi * tessVertexSize;
+            int qI = polygonOffset + vi * polygonVertexSize;
 
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tessOffset + 5] : DEFAULT_COLOR;
+            polygonBuffer[qI + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI]) + offsetX);
+            polygonBuffer[qI + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI + 1]) + offsetY);
+            polygonBuffer[qI + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI + 2]) + offsetZ);
 
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_B] = flags.hasBrightness ? tessBuffer[tessOffset + 6] : DEFAULT_BRIGHTNESS;
+            polygonBuffer[qI + POLYGON_OFFSET_U] = tessBuffer[tI + 3];
+            polygonBuffer[qI + POLYGON_OFFSET_V] = tessBuffer[tI + 4];
 
-        System.arraycopy(tessBuffer, tessOffset + 7, polygonBuffer, polygonOffset + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
-    }
+            polygonBuffer[qI + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tI + 5] : DEFAULT_COLOR;
+
+            polygonBuffer[qI + POLYGON_OFFSET_B] = flags.hasBrightness ? tessBuffer[tI + 6] : DEFAULT_BRIGHTNESS;
+
+            System.arraycopy(tessBuffer, tI + 7, polygonBuffer, qI + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
+        }
+        }
 
     @Override
     public void writeMeshPolygonToBuffer(int[] meshPolygonBuffer, int polygonOffset, BufferWriter out, int expectedStride, int verticesPerPolygon) {
@@ -162,6 +74,34 @@ public class RenderUtilShaders implements RenderUtil {
 
             assert out.position() % expectedStride == 0;
         }
+    }
+
+    @Override
+    public int vertexSizeInTessellator() {
+        // pos + uv + color + brightness + entityData + normal + tangent + midtexture
+        return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2;
+    }
+
+    private RenderUtilShaders() {
+    }
+
+    @Override
+    public int vertexSizeInPolygonBuffer() {
+        // pos + uv + color + brightness + entityData + normal + tangent + midtexture
+        return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2;
+    }
+
+    @Override
+    public void initVertexAttributes(AttributeSet attributes) {
+        attributes.addAttribute("POS", 3, 4, GL_FLOAT);
+        attributes.addAttribute("TEXTURE", 2, 4, GL_FLOAT);
+        attributes.addAttribute("COLOR", 4, 1, GL_UNSIGNED_BYTE);
+        attributes.addAttribute("BRIGHTNESS", 2, 2, GL_SHORT);
+        attributes.addAttribute("ENTITY_DATA_1", 1, 4, GL_UNSIGNED_INT);
+        attributes.addAttribute("ENTITY_DATA_2", 1, 4, GL_UNSIGNED_INT);
+        attributes.addAttribute("NORMAL", 3, 4, GL_FLOAT);
+        attributes.addAttribute("TANGENT", 4, 4, GL_FLOAT);
+        attributes.addAttribute("MIDTEXTURE", 2, 4, GL_FLOAT);
     }
 
 
@@ -228,8 +168,18 @@ public class RenderUtilShaders implements RenderUtil {
     }
 
     @Override
-    public int vertexSizeInPolygonBuffer() {
-        // pos + uv + color + brightness + entityData + normal + tangent + midtexture
-        return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2;
+    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset]) + offsetX);
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 1]) + offsetY);
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 2]) + offsetZ);
+
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_U] = tessBuffer[tessOffset + 3];
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_V] = tessBuffer[tessOffset + 4];
+
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tessOffset + 5] : DEFAULT_COLOR;
+
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_B] = flags.hasBrightness ? tessBuffer[tessOffset + 6] : DEFAULT_BRIGHTNESS;
+
+        System.arraycopy(tessBuffer, tessOffset + 7, polygonBuffer, polygonOffset + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
     }
 }

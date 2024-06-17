@@ -11,18 +11,19 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.nio.file.FileSystems;
-import java.nio.file.WatchEvent;
-import java.nio.file.WatchKey;
-import java.nio.file.WatchService;
 import java.util.*;
+import java.nio.file.WatchEvent;
 
 import btw.BTWAddon;
+import java.nio.file.WatchKey;
 import makamys.neodymium.Constants;
 import makamys.neodymium.command.NeodymiumCommand;
+import java.nio.file.WatchService;
 import org.lwjgl.input.Keyboard;
 
 public class Config extends BTWAddon {
     public static Config instance;
+
     @ConfigBoolean(cat="_general", def=true, com="Set this to false to fully disable the mod.")
     public static boolean enabled;
     @ConfigBoolean(cat="_general", def=false, com="Apply changes made in the config file immediately without having to manually reload the renderer. Off by default because it could potentially cause poor performance on certain platforms.")
@@ -44,8 +45,8 @@ public class Config extends BTWAddon {
     
     @ConfigEnum(cat="render", def="auto", clazz=AutomatableBoolean.class, com="Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine).\nValid values: true, false, auto")
     public static AutomatableBoolean renderFog;
-    @ConfigInt(cat="render", def=Integer.MAX_VALUE, min=0, max=Integer.MAX_VALUE, com="Chunks further away than this distance (in chunks) will not have unaligned quads such as tall grass rendered.")
-    public static int maxUnalignedQuadDistance;
+    @ConfigInt(cat="render", def=Integer.MAX_VALUE, min=0, max=Integer.MAX_VALUE, com="Chunks further away than this distance (in chunks) will not have unaligned polygons such as tall grass rendered.")
+    public static int maxUnalignedPolygonDistance;
     @ConfigInt(cat="render", def=256,min=16,max=1024,com = "The size of the allocation chunks for opaque geometry (in Megabytes). Requires game restart to apply.")
     public static int bufferSizePass0;
     @ConfigInt(cat="render", def=64,min=16,max=1024,com = "The size of the allocation chunks for transparent geometry (in Megabytes). Requires game restart to apply.")
@@ -75,6 +76,46 @@ public class Config extends BTWAddon {
 
     public Config() {
         //super("Neodymium BTW", Constants.VERSION, "ND");
+    }
+
+    /*public static void reloadConfig(ReloadInfo info) {
+        try {
+            if(configFile.exists() && Files.size(configFile.toPath()) == 0) {
+                // Sometimes the watcher fires twice, and the first time the file is empty.
+                // I don't know why. This is the workaround.
+                return;
+            }
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+        
+        config = new Configuration(configFile, VERSION);
+        
+        config.load();
+        
+        boolean needReload = loadFields(config);
+        if(info != null) {
+            info.needReload = needReload;
+        }
+        Map map = new HashMap<>();
+        map.put("", "Note: Some debug features are only available in creative mode or dev environments.");
+        config.put("debug", map);
+        
+        if(config.hasChanged() || (!config.getLoadedConfigVersion().equals(config.getDefinedConfigVersion()))) {
+            config.save();
+        }
+        
+        if(hotswap && watcher == null) {
+            try {
+                registerWatchService();
+            } catch(IOException e) {
+                LOGGER.log(System.Logger.Level.WARNING,  "Failed to register watch service: " + e + " (" + e.getMessage() + "). Changes to the config file will not be reflected");
+            }
+        }
+    }*/
+    
+    public static void reloadConfig() {
+        //reloadConfig(null);
     }
 
     private void registerProperties() {
@@ -119,46 +160,6 @@ public class Config extends BTWAddon {
         showDebugInfo = Boolean.parseBoolean(propertyValues.get("showDebugInfo"));
         wireframe = Boolean.parseBoolean(propertyValues.get("wireframe"));
         enableVanillaChunkMeshes = Boolean.parseBoolean(propertyValues.get("enableVanillaChunkMeshes"));
-    }
-
-    /*public static void reloadConfig(ReloadInfo info) {
-        try {
-            if(configFile.exists() && Files.size(configFile.toPath()) == 0) {
-                // Sometimes the watcher fires twice, and the first time the file is empty.
-                // I don't know why. This is the workaround.
-                return;
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        
-        config = new Configuration(configFile, VERSION);
-        
-        config.load();
-        
-        boolean needReload = loadFields(config);
-        if(info != null) {
-            info.needReload = needReload;
-        }
-        Map map = new HashMap<>();
-        map.put("", "Note: Some debug features are only available in creative mode or dev environments.");
-        config.put("debug", map);
-        
-        if(config.hasChanged() || (!config.getLoadedConfigVersion().equals(config.getDefinedConfigVersion()))) {
-            config.save();
-        }
-        
-        if(hotswap && watcher == null) {
-            try {
-                registerWatchService();
-            } catch(IOException e) {
-                LOGGER.log(System.Logger.Level.WARNING,  "Failed to register watch service: " + e + " (" + e.getMessage() + "). Changes to the config file will not be reflected");
-            }
-        }
-    }*/
-    
-    public static void reloadConfig() {
-        //reloadConfig(null);
     }
 
 
@@ -270,7 +271,7 @@ public class Config extends BTWAddon {
         
         return reloaded;
     }
-
+    
     private static void registerWatchService() throws IOException {
         watcher = FileSystems.getDefault().newWatchService();
         configFile.toPath().getParent().register(watcher, ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY);

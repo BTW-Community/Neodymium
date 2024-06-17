@@ -3,24 +3,25 @@ package makamys.neodymium;
 import makamys.neodymium.mixin.PlayerUsageSnooperAccessor;
 
 import java.util.Map;
-import makamys.neodymium.config.Config;
 import net.fabricmc.loader.impl.gui.FabricGuiEntry;
-import makamys.neodymium.util.virtualjar.IVirtualJar;
-import makamys.neodymium.util.virtualjar.VirtualJar;
-import net.fabricmc.loader.launch.common.FabricLauncherBase;
 
-import org.lwjgl.opengl.GLContext;
+import makamys.neodymium.config.Config;
+import makamys.neodymium.util.virtualjar.IVirtualJar;
+import net.fabricmc.loader.launch.common.FabricLauncherBase;
+import makamys.neodymium.util.virtualjar.VirtualJar;
 import net.minecraft.server.MinecraftServer;
 //import shadersmod.client.Shaders;
 import net.minecraft.src.GameSettings;
+
+import org.lwjgl.opengl.GLContext;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import net.minecraft.src.*;
 
 import static makamys.neodymium.Constants.LOGGER;
-import net.minecraft.src.*;
 
 public class Compat {
     
@@ -69,7 +70,6 @@ public class Compat {
 
         if (Loader.isModLoaded("falsetweaks")) {
             IS_FALSE_TWEAKS_PRESENT = true;
-            disableTriangulator();
         }*/
 
         /*try {
@@ -191,10 +191,6 @@ public class Compat {
 
         //return Shaders.isShadowPass;
         return false;
-    }
-
-    private static void disableTriangulator() {
-        //((ToggleableTessellator) Tessellator.instance).disableTriangulator();
     }
     
     public static void getCompatibilityWarnings(List<Warning> warns, List<Warning> criticalWarns, boolean statusCommand){
