@@ -1,9 +1,11 @@
 package makamys.neodymium.renderer;
 
+import net.minecraft.src.ChunkCoordIntPair;
+import net.minecraft.src.Entity;
+
 import java.util.Comparator;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.world.ChunkCoordIntPair;
+
 
 public class Comparators {
     public static final MeshDistanceComparator MESH_DISTANCE_COMPARATOR = new MeshDistanceComparator();
