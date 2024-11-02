@@ -73,6 +73,7 @@ public class NeoRenderer {
     private IntBuffer[] piCount = new IntBuffer[2];
     private List<Mesh>[] sentMeshes = (List<Mesh>[])new ArrayList[] {new ArrayList<Mesh>(), new ArrayList<Mesh>()};
     GPUMemoryManager mem;
+    private AttributeSet attributes;
     
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
     
@@ -383,7 +384,17 @@ public class NeoRenderer {
         // The average mesh is 60 KB. Let's be safe and assume 8 KB per mesh.
         // This means 1 MB of index data per 512 MB of VRAM.
         MAX_MESHES = Config.VRAMSize * 128;
-        
+
+        attributes = new AttributeSet();
+        attributes.addAttribute("POS", 3, 4, GL_FLOAT);
+        if (Config.shortUV) {
+            attributes.addAttribute("TEXTURE", 2, 2, GL_UNSIGNED_SHORT);
+        } else {
+            attributes.addAttribute("TEXTURE", 2, 4, GL_FLOAT);
+        }
+        attributes.addAttribute("BRIGHTNESS", 2, 2, GL_SHORT);
+        attributes.addAttribute("COLOR", 4, 1, GL_UNSIGNED_BYTE);
+
         reloadShader();
         
         VAO = glGenVertexArrays();
@@ -392,26 +403,9 @@ public class NeoRenderer {
         mem = new GPUMemoryManager();
         
         glBindBuffer(GL_ARRAY_BUFFER, mem.VBO);
-        
-        int stride = MeshQuad.getStride();
-        
-        glVertexAttribPointer(0, 3, GL_FLOAT, false, stride, 0);
-        glVertexAttribPointer(1, 2, Config.shortUV ? GL_UNSIGNED_SHORT : GL_FLOAT, false, stride, 3 * 4);
-        int uvEnd = Config.shortUV ? 4 * 4 : 5 * 4;
-        glVertexAttribPointer(2, 2, GL_SHORT, false, stride, uvEnd);
-        glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, false, stride, uvEnd + 1 * 4);
-        if(Config.simplifyChunkMeshes) {
-            glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, false, stride, uvEnd + 2 * 4);
-        }
-        
-        glEnableVertexAttribArray(0);
-        glEnableVertexAttribArray(1);
-        glEnableVertexAttribArray(2);
-        glEnableVertexAttribArray(3);
-        if(Config.simplifyChunkMeshes) {
-            glEnableVertexAttribArray(4);
-        }
-        
+
+        attributes.enable();
+
         for(int i = 0; i < 2; i++) {
             piFirst[i] = BufferUtils.createIntBuffer(MAX_MESHES);
             piFirst[i].flip();
@@ -428,69 +422,68 @@ public class NeoRenderer {
     public int getStride() {
         return attributes.stride();
     }
-    
-    public void reloadShader(int pass) {
+
+    public void reloadShader(int pass, AttributeSet attributeSet) {
         for(int hasFog = 0; hasFog <= 1; hasFog++) {
-            Set<String> defines = new HashSet<>();
+            Map<String, String> defines = new HashMap<>();
             if(hasFog == 1) {
-                defines.add("RENDER_FOG");
-            }
-            if(Config.simplifyChunkMeshes) {
-                defines.add("SIMPLIFY_MESHES");
+                defines.put("RENDER_FOG", "");
             }
             if(Config.shortUV) {
-                defines.add("SHORT_UV");
+                defines.put("SHORT_UV", "");
             }
             if(pass == 0) {
-                defines.add("PASS_0");
+                defines.put("PASS_0", "");
             }
-           
+
+            attributeSet.addDefines(defines);
+
             boolean errors = false;
-            
+
             int vertexShader;
             vertexShader = glCreateShader(GL_VERTEX_SHADER);
-            
+
             glShaderSource(vertexShader, Preprocessor.preprocess(Util.readFile("shaders/chunk.vert"), defines));
             glCompileShader(vertexShader);
-            
+
             if(glGetShaderi(vertexShader, GL_COMPILE_STATUS) == 0) {
                 System.out.println("Error compiling vertex shader: " + glGetShaderInfoLog(vertexShader, 256));
                 errors = true;
             }
-            
+
             int fragmentShader;
             fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
-            
+
             glShaderSource(fragmentShader, Preprocessor.preprocess(Util.readFile("shaders/chunk.frag"), defines));
             glCompileShader(fragmentShader);
-            
+
             if(glGetShaderi(fragmentShader, GL_COMPILE_STATUS) == 0) {
                 System.out.println("Error compiling fragment shader: " + glGetShaderInfoLog(fragmentShader, 256));
                 errors = true;
             }
-            
+
             int newShaderProgram = glCreateProgram();
             glAttachShader(newShaderProgram, vertexShader);
             glAttachShader(newShaderProgram, fragmentShader);
             glLinkProgram(newShaderProgram);
-            
+
             if(glGetProgrami(newShaderProgram, GL_LINK_STATUS) == 0) {
                 System.out.println("Error linking shader: " + glGetShaderInfoLog(newShaderProgram, 256));
                 errors = true;
             }
-            
+
             if(!errors) {
                 ((hasFog == 1) ? shaderProgramsFog : shaderProgramsNoFog)[pass] = newShaderProgram;
             }
-            
+
             glDeleteShader(vertexShader);
             glDeleteShader(fragmentShader);
         }
     }
-       
+
     public void reloadShader() {
-        reloadShader(0);
-        reloadShader(1);
+        reloadShader(0, attributes);
+        reloadShader(1, attributes);
     }
     
     public void destroy() {

@@ -103,6 +103,32 @@ public class MeshQuad {
             cs[3] = cs[2];
         }
     }
+
+    private void resetState() {
+        Arrays.fill(xs, 0);
+        Arrays.fill(ys, 0);
+        Arrays.fill(zs, 0);
+        Arrays.fill(us, 0);
+        Arrays.fill(vs, 0);
+        Arrays.fill(bs, 0);
+        Arrays.fill(cs, 0);
+
+        minX = Float.POSITIVE_INFINITY;
+        minY = Float.POSITIVE_INFINITY;
+        minZ = Float.POSITIVE_INFINITY;
+        maxX = Float.NEGATIVE_INFINITY;
+        maxY = Float.NEGATIVE_INFINITY;
+        maxZ = Float.NEGATIVE_INFINITY;
+
+        deleted = noMerge = false;
+        normal = null;
+        offset = 0;
+        flags = null;
+        uDirectionIs01 = false;
+        Arrays.fill(quadCountByDirection, 1);
+        Arrays.fill(totalMergeCountByPlane, 0);
+        mergeReference = null;
+    }
     
     public void setState(int[] rawBuffer, int offset, ChunkMesh.Flags flags, int drawMode, float offsetX, float offsetY, float offsetZ) {
         resetState();

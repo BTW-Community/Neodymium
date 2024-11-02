@@ -7,10 +7,10 @@ precision lowp samplerCube;
 precision mediump int;
 precision lowp sampler2D;
 precision lowp samplerCube;
-layout (location = 0) in vec3 aPos;
-layout (location = 1) in vec2 aTexCoord;
-layout (location = 2) in vec2 aBTexCoord;
-layout (location = 3) in vec4 aColor;
+layout (location = ATTRIB_POS) in vec3 aPos;
+layout (location = ATTRIB_TEXTURE) in vec2 aTexCoord;
+layout (location = ATTRIB_BRIGHTNESS) in vec2 aBTexCoord;
+layout (location = ATTRIB_COLOR) in vec4 aColor;
 
 #ifdef SIMPLIFY_MESHES
 layout (location = 4) in vec4 aMQPos; // if the first coordinate is 255, it means: disable megaquad processing for this quad
