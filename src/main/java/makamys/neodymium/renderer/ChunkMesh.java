@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 
 import makamys.neodymium.mixin.TessellatorAccessor;
@@ -81,7 +82,7 @@ public class ChunkMesh extends Mesh {
     private void addTessellatorData(Tessellator t) {
         tesselatorDataCount++;
         
-        if(((TessellatorAccessor)t).getVertexCount() == 0) {
+        if(t.vertexCount == 0) {
             // Sometimes the tessellator has no vertices and weird flags. Don't warn in this case, just silently return.
             return;
         }
@@ -106,11 +107,12 @@ public class ChunkMesh extends Mesh {
         FLAGS.hasColor = ((TessellatorAccessor) t).isHasColor();
         
         int verticesPerPrimitive = ((TessellatorAccessor) t).getDrawMode() == GL11.GL_QUADS ? 4 : 3;
+        int tessellatorVertexSize = 8;
         
-        for(int quadI = 0; quadI < ((TessellatorAccessor) t).getVertexCount() / verticesPerPrimitive; quadI++) {
+        for(int quadI = 0; quadI < t.vertexCount / verticesPerPrimitive; quadI++) {
             MeshQuad quad = quadBuf.next();
             //quad.setState(((TessellatorAccessor) t).getRawBuffer(), quadI * (verticesPerPrimitive * 8), FLAGS, ((TessellatorAccessor) t).getDrawMode(), (float)-((TessellatorAccessor) t).getXOffset(), (float)-((TessellatorAccessor) t).getYOffset(), (float)-((TessellatorAccessor) t).getZOffset());
-            quad.setState(t.rawBuffer, tessellatorVertexSize, quadI * (verticesPerPrimitive * tessellatorVertexSize), FLAGS, t.drawMode, NeoRegion.toRelativeOffset(-t.xOffset), NeoRegion.toRelativeOffset(-t.yOffset), NeoRegion.toRelativeOffset(-t.zOffset));
+            quad.setState(t.rawBuffer, quadI * (verticesPerPrimitive * tessellatorVertexSize), FLAGS, t.drawMode, NeoRegion.toRelativeOffset(-t.xOffset), NeoRegion.toRelativeOffset(-t.yOffset), NeoRegion.toRelativeOffset(-t.zOffset));
             if(quad.deleted) {
                 quadBuf.remove();
             }

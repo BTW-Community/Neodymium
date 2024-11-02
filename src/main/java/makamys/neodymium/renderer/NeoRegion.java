@@ -5,16 +5,13 @@ import net.minecraft.src.Entity;
 import java.util.ArrayList;
 import java.util.List;
 
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import makamys.neodymium.util.Util;
-import net.minecraft.entity.Entity;
 
 public class NeoRegion {
     public static final int SIZE = 64;
 	
 	private NeoChunk[][] data = new NeoChunk[SIZE][SIZE];
-	@Getter
+
 	private RenderData renderData;
 	
 	int regionX, regionZ;
@@ -103,10 +100,19 @@ public class NeoRegion {
     public boolean shouldDelete() {
         return emptyTicks > 100;
     }
-    
-    @RequiredArgsConstructor
+
+    public RenderData getRenderData() {
+        return renderData;
+    }
+
     public static class RenderData {
         public final double originX, originY, originZ;
+
+		public RenderData(double originX, double originY, double originZ) {
+			this.originX = originX;
+			this.originY = originY;
+			this.originZ = originZ;
+		}
         
         private List<Mesh>[] sentMeshes = (List<Mesh>[])new ArrayList[] {new ArrayList<Mesh>(), new ArrayList<Mesh>()};
         public int[] batchLimit = new int[2];

@@ -7,3 +7,9 @@ accessible field net/minecraft/src/GuiContainer xSize I
 accessible field net/minecraft/src/GuiContainer ySize I
 accessible field net/minecraft/src/GuiScreen buttonList Ljava/util/List;
 accessible class net/minecraft/src/ContainerCreative
+accessible field net/minecraft/src/Tessellator rawBuffer [I
+accessible field net/minecraft/src/Tessellator drawMode I
+accessible field net/minecraft/src/Tessellator xOffset D
+accessible field net/minecraft/src/Tessellator yOffset D
+accessible field net/minecraft/src/Tessellator zOffset D
+accessible field net/minecraft/src/Tessellator vertexCount I
