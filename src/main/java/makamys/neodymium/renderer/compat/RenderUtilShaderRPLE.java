@@ -1,9 +1,9 @@
 package makamys.neodymium.renderer.compat;
-
+import com.falsepattern.rple.internal.client.render.ShaderConstants;
+import net.minecraft.src.OpenGlHelper;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.BufferWriter;
-import net.minecraft.src.OpenGlHelper;
 import org.lwjgl.opengl.ARBVertexShader;
 
 import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_BRIGHTNESS;
@@ -174,12 +174,12 @@ public class RenderUtilShaderRPLE implements RenderUtil {
         ARBVertexShader.glEnableVertexAttribArrayARB(midTexCoordAttrib);
 
         /*RPLELightMapUtil.enableVertexPointersVBO();
-        ARBVertexShader.glVertexAttribPointerARB(RPLEShaderConstants.edgeTexCoordAttrib,
+        ARBVertexShader.glVertexAttribPointerARB(ShaderConstants.edgeTexCoordAttrib,
                                                  2,
                                                  GL_FLOAT,
                                                  false,
                                                  stride,
                                                  80);
-        ARBVertexShader.glEnableVertexAttribArrayARB(RPLEShaderConstants.edgeTexCoordAttrib);*/
+        ARBVertexShader.glEnableVertexAttribArrayARB(ShaderConstants.edgeTexCoordAttrib);*/
     }
 }
