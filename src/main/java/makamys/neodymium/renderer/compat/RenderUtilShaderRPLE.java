@@ -39,39 +39,31 @@ public class RenderUtilShaderRPLE implements RenderUtil {
     public static final int POLYGON_OFFSET_OPTIFINE_COUNT = POLYGON_OFFSET_OPTIFINE_END - POLYGON_OFFSET_OPTIFINE_START + 1;
 
     @Override
-    public void readMeshPolygon(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, int vertices, ChunkMesh.Flags flags) {
-        var tessVertexSize = vertexSizeInTessellator();
-        var polygonVertexSize = vertexSizeInPolygonBuffer();
+    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset]) + offsetX);
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 1]) + offsetY);
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 2]) + offsetZ);
 
-        for (int vi = 0; vi < vertices; vi++) {
-            final int tI = tessOffset + vi * tessVertexSize;
-            final int qI = polygonOffset + vi * polygonVertexSize;
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_U] = tessBuffer[tessOffset + 3];
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_V] = tessBuffer[tessOffset + 4];
 
-            polygonBuffer[qI + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI]) + offsetX);
-            polygonBuffer[qI + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI + 1]) + offsetY);
-            polygonBuffer[qI + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tI + 2]) + offsetZ);
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tessOffset + 5] : DEFAULT_COLOR;
 
-            polygonBuffer[qI + POLYGON_OFFSET_U] = tessBuffer[tI + 3];
-            polygonBuffer[qI + POLYGON_OFFSET_V] = tessBuffer[tI + 4];
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_BR] = flags.hasBrightness ? tessBuffer[tessOffset + 6] : DEFAULT_BRIGHTNESS;
 
-            polygonBuffer[qI + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tI + 5] : DEFAULT_COLOR;
-
-            polygonBuffer[qI + POLYGON_OFFSET_BR] = flags.hasBrightness ? tessBuffer[tI + 6] : DEFAULT_BRIGHTNESS;
-
-            System.arraycopy(tessBuffer, tI + 7, polygonBuffer, qI + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
+        System.arraycopy(tessBuffer, tessOffset + 7, polygonBuffer, polygonOffset + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
 
             if (flags.hasBrightness) {
-                polygonBuffer[qI + POLYGON_OFFSET_BG] = tessBuffer[tI + 18];
-                polygonBuffer[qI + POLYGON_OFFSET_BB] = tessBuffer[tI + 19];
+            polygonBuffer[polygonOffset + POLYGON_OFFSET_BG] = tessBuffer[tessOffset + 18];
+            polygonBuffer[polygonOffset + POLYGON_OFFSET_BB] = tessBuffer[tessOffset + 19];
             } else {
-                polygonBuffer[qI + POLYGON_OFFSET_BG] = DEFAULT_BRIGHTNESS;
-                polygonBuffer[qI + POLYGON_OFFSET_BB] = DEFAULT_BRIGHTNESS;
+            polygonBuffer[polygonOffset + POLYGON_OFFSET_BG] = DEFAULT_BRIGHTNESS;
+            polygonBuffer[polygonOffset + POLYGON_OFFSET_BB] = DEFAULT_BRIGHTNESS;
             }
 
-            polygonBuffer[qI + POLYGON_OFFSET_UE] = tessBuffer[tI + 20];
-            polygonBuffer[qI + POLYGON_OFFSET_VE] = tessBuffer[tI + 21];
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_UE] = tessBuffer[tessOffset + 20];
+        polygonBuffer[polygonOffset + POLYGON_OFFSET_VE] = tessBuffer[tessOffset + 21];
         }
-    }
 
     @Override
     public void writeMeshPolygonToBuffer(int[] meshPolygonBuffer, int polygonOffset, BufferWriter out, int expectedStride, int verticesPerPolygon) {
