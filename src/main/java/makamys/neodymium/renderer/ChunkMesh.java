@@ -239,6 +239,10 @@ public class ChunkMesh extends Mesh {
         wr.updateRenderer();
         return ((NeodymiumWorldRenderer)wr).nd$getChunkMeshes();
     }
+
+    public WorldRenderer wr() {
+        return wr;
+    }
     
     @Override
     public int writeToIndexBuffer(IntBuffer piFirst, IntBuffer piCount, int cameraXDiv, int cameraYDiv, int cameraZDiv, int pass) {
