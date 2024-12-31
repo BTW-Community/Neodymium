@@ -232,6 +232,21 @@ public abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
         nd$postUpdateRenderer(true);
     }
 
+
+    @Redirect(method = "updateRenderer",
+              at = @At(value = "INVOKE",
+                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
+              remap = false,
+              require = 1)
+    private void noNewList(int list, int mode) {
+        if (!Neodymium.isActive() || Compat.keepRenderListLogic()) {
+            GL11.glNewList(list, mode);
+        }
+    }
+
+    @Unique
+    private boolean nd$savedDrawnStatus;
+
     @Inject(method = "updateInFrustum",
             at = @At(value = "HEAD"),
             require = 1)
@@ -283,9 +298,6 @@ public abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
           nd$chunkMeshes.set(pass, nd$beginRenderPass(pass));
         }
     }
-
-    @Unique
-    private boolean nd$savedDrawnStatus;
     @Unique
     private List<ChunkMesh> nd$chunkMeshes;
 
@@ -300,21 +312,11 @@ public abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
     @Redirect(method = "updateRenderer",
               at = @At(value = "INVOKE",
                        target = "Lorg/lwjgl/opengl/GL11;glEndList()V"),
+              remap = false,
               require = 1)
     private void noEndList() {
         if (!Neodymium.isActive() || Compat.keepRenderListLogic())
             GL11.glEndList();
-    }
-
-
-    @Redirect(method = "updateRenderer",
-              at = @At(value = "INVOKE",
-                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
-              require = 1)
-    private void noNewList(int list, int mode) {
-        if (!Neodymium.isActive() || Compat.keepRenderListLogic()) {
-            GL11.glNewList(list, mode);
-        }
     }
     
     /*@Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lnet/minecraft/src/Tessellator;setTranslation(DDD)V", shift = At.Shift.BY, ordinal = 1, by = 3), locals = LocalCapture.CAPTURE_FAILHARD)
