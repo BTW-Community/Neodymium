@@ -304,8 +304,8 @@ public class ChunkMesh extends Mesh {
     
     public static class Flags {
         boolean hasTexture;
-        boolean hasBrightness;
-        boolean hasColor;
+        public boolean hasBrightness;
+        public boolean hasColor;
         boolean hasNormals;
         
         public Flags(byte flags) {

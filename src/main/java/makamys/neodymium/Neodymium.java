@@ -7,6 +7,10 @@ import java.util.Arrays;
 import java.util.List;
 
 import makamys.neodymium.mixin.ServerConfigurationManagerAccessor;
+import makamys.neodymium.renderer.compat.RenderUtil;
+import makamys.neodymium.renderer.compat.RenderUtilRPLE;
+import makamys.neodymium.renderer.compat.RenderUtilShaders;
+import makamys.neodymium.renderer.compat.RenderUtilVanilla;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.minecraft.src.EntityPlayer;
@@ -32,6 +36,8 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     public static NeoRenderer renderer;
     
     private static World rendererWorld;
+
+    public static RenderUtil util;
     
     /*@EventHandler
     public void preInit(FMLConstructionEvent event) {
@@ -78,6 +84,18 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     	    List<Warning> criticalWarns = warnsAndCriticalWarns.getRight();
     	    
     	    if(criticalWarns.isEmpty() || Config.ignoreIncompatibilities) {
+                /*boolean rple = Compat.isRPLEModPresent();
+                boolean optiFineShaders = Compat.isOptiFineShadersEnabled();
+                if (rple && optiFineShaders) {
+                    util = RenderUtilShaderRPLE.INSTANCE;
+                } else if (optiFineShaders) {
+                    util = RenderUtilShaders.INSTANCE;
+                } else if (rple) {
+                    util = RenderUtilRPLE.INSTANCE;
+                } else {
+                    util = RenderUtilVanilla.INSTANCE;
+                }*/
+                util = RenderUtilVanilla.INSTANCE;
     	        renderer = new NeoRenderer(newWorld);
     	        renderer.hasIncompatibilities = !warns.isEmpty() || !criticalWarns.isEmpty();
     	    }
