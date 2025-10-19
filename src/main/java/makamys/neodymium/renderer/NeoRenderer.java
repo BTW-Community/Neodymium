@@ -66,8 +66,8 @@ public class NeoRenderer {
     private int[] shaderProgramsNoFog = {0, 0};
     private IntBuffer[] piFirst = new IntBuffer[2];
     private IntBuffer[] piCount = new IntBuffer[2];
-    GPUMemoryManager mem;
     private AttributeSet attributes;
+    GPUMemoryManager mem;
     
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
     private List<NeoRegion> loadedRegionsList = new ArrayList<>();
@@ -392,7 +392,7 @@ public class NeoRenderer {
     }
 
     /**
-     * @implSpec The attributes here need to be kept in sync with {@link MeshQuad#writeToBuffer(BufferWriter)}
+     * @implSpec The attributes here need to be kept in sync with
      */
     public boolean init() {
         // The average mesh is 60 KB. Let's be safe and assume 8 KB per mesh.
