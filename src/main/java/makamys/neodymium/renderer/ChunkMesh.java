@@ -12,7 +12,6 @@ import java.util.List;
 
 import makamys.neodymium.Compat;
 
-import lombok.val;
 import makamys.neodymium.Neodymium;
 import org.lwjgl.BufferUtils;
 
@@ -176,7 +175,7 @@ public class ChunkMesh extends Mesh {
     }
 
     private ByteBuffer createBuffer(List<? extends MeshQuad> quads, int quadCount) {
-        val stride = Neodymium.renderer.getStride();
+        var stride = Neodymium.renderer.getStride();
         ByteBuffer buffer = BufferUtils.createByteBuffer(quadCount * 4 * stride);
         BufferWriter out = new BufferWriter(buffer);
         
