@@ -12,7 +12,6 @@ import net.minecraft.src.*;
 
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
 import makamys.neodymium.mixin.PlayerControllerMPAccessor;
-import net.minecraft.client.renderer.RenderGlobal;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.ARBVertexShader;

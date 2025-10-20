@@ -13,3 +13,10 @@ accessible field net/minecraft/src/Tessellator xOffset D
 accessible field net/minecraft/src/Tessellator yOffset D
 accessible field net/minecraft/src/Tessellator zOffset D
 accessible field net/minecraft/src/Tessellator vertexCount I
+accessible field net/minecraft/src/RenderGlobal renderersBeingClipped I
+accessible field net/minecraft/src/RenderGlobal renderersBeingOccluded I
+accessible field net/minecraft/src/RenderGlobal renderersLoaded I
+accessible field net/minecraft/src/RenderGlobal renderersBeingRendered I
+accessible field net/minecraft/src/RenderGlobal renderersSkippingRenderPass I
+accessible field net/minecraft/src/RenderGlobal occlusionEnabled Z
+accessible field net/minecraft/src/RenderGlobal sortedWorldRenderers [Lnet/minecraft/src/WorldRenderer;
