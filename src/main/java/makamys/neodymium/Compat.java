@@ -51,10 +51,10 @@ public class Compat {
                     break;
         		}
         	}
-		}
-        if (!found) {
+            if (!found) {
                 //FabricGuiEntry.displayCriticalError(new RuntimeException("Neodymium requires the JVM argument -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump to be set. Please add it to your JVM arguments."), true);
-        }
+            }
+		}
         /*if (Loader.isModLoaded("rple")) {
             IS_RPLE_PRESENT = true;
         }

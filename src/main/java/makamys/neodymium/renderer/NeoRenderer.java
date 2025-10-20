@@ -546,15 +546,15 @@ public class NeoRenderer {
     // brightness_B 2 shorts 4 bytes offset 76
     // edgeTex      2 floats 8 bytes offset 80
     private static void initOptiFineShadersVertexPointers() {
-        int stride;
+        int stride = 0;
         if (Compat.isFalseTweaksModPresent()) {
-            stride = VertexAPI.recomputeVertexInfo(18, 4);
+            //stride = VertexAPI.recomputeVertexInfo(18, 4);
         } else {
             stride = 72;
         }
-        val entityAttrib = 10;
-        val midTexCoordAttrib = 11;
-        val tangentAttrib = 12;
+        var entityAttrib = 10;
+        var midTexCoordAttrib = 11;
+        var tangentAttrib = 12;
 
         // position   3 floats 12 bytes offset 0
         GL11.glVertexPointer(3, GL11.GL_FLOAT, stride, 0);
@@ -598,6 +598,7 @@ public class NeoRenderer {
         ARBVertexShader.glEnableVertexAttribArrayARB(midTexCoordAttrib);
 
         if (Compat.isRPLEModPresent()) {
+            /*
             RPLELightMapUtil.enableVertexPointersVBO();
             ARBVertexShader.glVertexAttribPointerARB(RPLEShaderConstants.edgeTexCoordAttrib,
                                                      2,
@@ -606,6 +607,7 @@ public class NeoRenderer {
                                                      stride,
                                                      80);
             ARBVertexShader.glEnableVertexAttribArrayARB(RPLEShaderConstants.edgeTexCoordAttrib);
+            */
         }
     }
 
