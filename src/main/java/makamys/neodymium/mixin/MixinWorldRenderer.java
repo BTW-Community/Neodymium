@@ -41,21 +41,21 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     @Shadow private int bytesDrawn;
     @Shadow private int glRenderList;
     
-    @Inject(method = {"updateRendererSort"},
+    /*@Inject(method = {"updateRendererSort"},
             at = @At(value = "HEAD"),
             require = 1)
     private void preUpdateRendererSort(CallbackInfo ci) {
         preUpdateRenderer(true);
-    }
+    }*/
 
     @Shadow protected abstract void setupGLTranslation();
     
-    @Inject(method = {"updateRendererSort"},
+    /*@Inject(method = {"updateRendererSort"},
             at = @At(value = "RETURN"),
             require = 1)
     private void postUpdateRendererSort(CallbackInfo ci) {
         postUpdateRenderer(true);
-    }
+    }*/
 
     @Shadow public int posX;
     
@@ -64,11 +64,11 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     private List<ChunkMesh> nd$chunkMeshes;
     @Shadow public int posY;
     
-    @Inject(method = "postRenderBlocks",
+    /*@Inject(method = "postRenderBlocks",
             at = @At(value = "INVOKE",
                      target = "Lnet/minecraft/client/renderer/Tessellator;draw()I"),
             require = 1)
-    private void prePostRenderBlocks(int pass, EntityLivingBase entity, CallbackInfo ci) {
+    private void prePostRenderBlocks(int pass, EntityLivingBase entity, CallbackInfo ci) {*/
         /*if(Neodymium.isActive()) {
             if(nd$chunkMeshes != null) {
                 if(nd$chunkMeshes.get(pass) == null) {
@@ -77,7 +77,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
                 nd$chunkMeshes.get(pass).addTessellatorData(Tessellator.instance);
             }
         }*/
-    }
+    /*}*/
     @Shadow public int posZ;
     
     @Inject(method = {"updateRenderer"},

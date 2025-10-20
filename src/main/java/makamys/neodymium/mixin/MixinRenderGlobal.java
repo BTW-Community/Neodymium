@@ -66,7 +66,7 @@ abstract class MixinRenderGlobal {
         if(Neodymium.isActive() && !nd$isInsideUpdateRenderers) {
             nd$isInsideUpdateRenderers = true;
             for(int i = 0; i < Neodymium.renderer.rendererSpeedup; i++) {
-                ((RenderGlobal)(Object)this).updateRenderers(entityLivingBase, bl);
+                ((RenderGlobal)(Object)this).updateRenderers(entity, flag);
             }
             nd$isInsideUpdateRenderers = false;
         }
