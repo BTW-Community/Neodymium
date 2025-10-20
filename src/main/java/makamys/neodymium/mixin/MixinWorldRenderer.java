@@ -63,7 +63,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     
     // Inject after last instruction inside if(needsUpdate) block
     @Inject(method = {"updateRenderer"},
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/WorldRenderer;isInitialized:Z", ordinal = 0, shift = Shift.AFTER),
+            at = @At(value = "FIELD", target = "Lnet/minecraft/src/WorldRenderer;isInitialized:Z", ordinal = 0, shift = Shift.AFTER),
             require = 1)
     private void postUpdateRenderer(CallbackInfo ci) {
         postUpdateRenderer(false);
@@ -212,7 +212,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     
     // Inject before first instruction inside if(needsUpdate) block
     @Inject(method = {"updateRenderer"},
-            at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/WorldRenderer;needsUpdate:Z", ordinal = 0),
+            at = @At(value = "FIELD", target = "Lnet/minecraft/src/WorldRenderer;needsUpdate:Z", ordinal = 0),
             require = 1)
     private void preUpdateRenderer(CallbackInfo ci) {
         preUpdateRenderer(false);
