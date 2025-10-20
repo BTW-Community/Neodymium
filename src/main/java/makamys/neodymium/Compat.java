@@ -114,7 +114,7 @@ public class Compat {
     
     private static boolean checkIfAngelicaSpeedupAnimationsIsEnabled() {
         Boolean result = null;
-        if (Loader.isModLoaded("angelica")) {
+        /*if (Loader.isModLoaded("angelica")) {
             try {
                 Class<?> AngelicaConfigCls = Class.forName("com.gtnewhorizons.angelica.config.AngelicaConfig");
                 Boolean speedupAnimations = (Boolean)AngelicaConfigCls.getField("speedupAnimations").get(null);
@@ -131,8 +131,8 @@ public class Compat {
         } else {
             LOGGER.debug("Angelica is missing, treating speedupAnimations as false");
         }
-        LOGGER.debug("Compat fix will " + (result ? "" : "not ") + "be enabled");
-        return result;
+        LOGGER.debug("Compat fix will " + (result ? "" : "not ") + "be enabled");*/
+        return Boolean.TRUE.equals(result);
     }
 
     public static boolean isRPLEModPresent() {
