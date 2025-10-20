@@ -146,12 +146,7 @@ abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
     @Group(min = 1, max = 1, name = "prePreRenderBlocks")
     @Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V", ordinal = 0, remap = false), locals = LocalCapture.CAPTURE_FAILSOFT, require = 0)
     private void prePreRenderBlocks1(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, int var8, ChunkCache var9, RenderBlocks var10, int pass) {
-        if(Neodymium.isActive()) {
-            ((ITessellator) Tessellator.instance).enableMeshCapturing(true);
-            ChunkMesh cm = new ChunkMesh((WorldRenderer)(Object)this, pass);
-            nd$chunkMeshes.set(pass, cm);
-            ChunkMesh.setCaptureTarget(cm);
-        }
+        nd$chunkMeshes.set(pass, nd$beginRenderPass(pass));
     }
     
     // Inject after last instruction inside if(needsUpdate) block
@@ -171,11 +166,7 @@ abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
     @Group(min = 1, max = 1, name = "postPostRenderBlocks")
     @Inject(method = "updateRenderer", at = @At(value = "INVOKE", target = "Lnet/minecraft/src/Tessellator;setTranslation(DDD)V", shift = At.Shift.AFTER, ordinal = 1), locals = LocalCapture.CAPTURE_FAILSOFT)
     private void postPostRenderBlocks1(CallbackInfo ci, int var1, int var2, int var3, int var4, int var5, int var6, HashSet var21, int var8, ChunkCache var9, RenderBlocks var10, int pass) {
-        if(Neodymium.isActive()) {
-            nd$chunkMeshes.get(pass).finishConstruction();
-            ((ITessellator)Tessellator.instance).enableMeshCapturing(false);
-            ChunkMesh.setCaptureTarget(null);
-        }
+        nd$endRenderPass(nd$chunkMeshes.get(pass));
     }
 
     // Inject before first instruction inside if(needsUpdate) block
@@ -255,12 +246,7 @@ abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
     @Unique
     private void preRenderBlocks(int pass)
     {
-        if(Neodymium.isActive()) {
-            ((ITessellator) Tessellator.instance).enableMeshCapturing(true);
-            ChunkMesh cm = new ChunkMesh((WorldRenderer)(Object)this, pass);
-            nd$chunkMeshes.set(pass, cm);
-            ChunkMesh.setCaptureTarget(cm);
-        }
+        nd$chunkMeshes.set(pass, nd$beginRenderPass(pass));
         /*GL11.glNewList(this.glRenderList + pass, GL11.GL_COMPILE);
         GL11.glPushMatrix();
         this.setupGLTranslation();
@@ -279,24 +265,20 @@ abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
         GL11.glPopMatrix();
         GL11.glEndList();
         tessellator.setTranslation(0.0D, 0.0D, 0.0D);*/
-        if(Neodymium.isActive()) {
-            nd$chunkMeshes.get(pass).finishConstruction();
-            ((ITessellator)Tessellator.instance).enableMeshCapturing(false);
-            ChunkMesh.setCaptureTarget(null);
-        }
+        nd$endRenderPass(nd$chunkMeshes.get(pass));
     }
 
-    @Override
     @Unique
+    @Override
     public void updateRendererSort()
     {
-        preUpdateRenderer(true);
+        nd$reset(true);
         if (!this.skipRenderPass[1])
         {
             this.preRenderBlocks(1);
             this.postRenderBlocks(1);
         }
-        postUpdateRenderer(true);
+        nd$postUpdateRenderer(true);
     }
 
     @Inject(method = "updateInFrustum",

@@ -6,8 +6,8 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption;
 plugins {
-	id 'maven-publish'
-	id 'fabric-loom' version "1.4-SNAPSHOT"
+    id 'maven-publish'
+    id 'fabric-loom' version "1.4-SNAPSHOT"
 }
 
 archivesBaseName = project.archives_base_name
@@ -15,142 +15,151 @@ version = project.mod_version
 group = project.maven_group
 
 repositories {
-	maven {
-		name = 'legacy-fabric'
-		url = 'https://maven.legacyfabric.net'
-	}
-	// Fixed LWJGL on Linux
-	maven {
-		name = 'Babric'
-		url = 'https://maven.glass-launcher.net/babric'
-	}
-	maven {
-		url file('mavenRepo')
-	}
-	mavenCentral() //For fastutil
+    maven {
+        name = 'legacy-fabric'
+        url = 'https://maven.legacyfabric.net'
+    }
+    // Fixed LWJGL on Linux
+    maven {
+        name = 'Babric'
+        url = 'https://maven.glass-launcher.net/babric'
+    }
+    maven {
+        url file('mavenRepo')
+    }
+    mavenCentral() //For fastutil
 }
 
 loom {
-	setIntermediaryUrl('https://maven.legacyfabric.net/net/legacyfabric/intermediary/%1$s/intermediary-%1$s-v2.jar');
-	accessWidenerPath = file('src/main/resources/neodymium.accesswidener')
-	addMinecraftJarProcessor(
-		BTWJarReplacer, projectDir.toString()
-	)
+    setIntermediaryUrl('https://maven.legacyfabric.net/net/legacyfabric/intermediary/%1$s/intermediary-%1$s-v2.jar');
+    accessWidenerPath = file('src/main/resources/neodymium.accesswidener')
+    addMinecraftJarProcessor(
+            BTWJarReplacer, "BTWJarReplacer", projectDir.toString()
+    )
 }
 
 def lwjglVersion = System.getProperty("os.name").toLowerCase().contains("mac") ? "2.9.1" : "2.9.0"
 
 dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	mappings "btw.community:mappings:1.0.3"
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "btw.community:mappings:1.0.3"
 
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
-	implementation 'net.fabricmc:fabric-loom:1.4-SNAPSHOT'
+    implementation 'net.fabricmc:fabric-loom:1.4-SNAPSHOT'
 
-	//implementation 'org.apache.logging.log4j:log4j-core:2.19.0'
-	//implementation 'org.apache.logging.log4j:log4j-api:2.19.0'
+    implementation 'org.apache.logging.log4j:log4j-core:2.19.0'
+    implementation 'org.apache.logging.log4j:log4j-api:2.19.0'
 
-	implementation "org.lwjgl.lwjgl:lwjgl_util:${lwjglVersion}"
-	implementation "org.lwjgl.lwjgl:lwjgl:${lwjglVersion}"
-	implementation "org.lwjgl.lwjgl:lwjgl-platform:${lwjglVersion}"
+    implementation "org.lwjgl.lwjgl:lwjgl_util:${lwjglVersion}"
+    implementation "org.lwjgl.lwjgl:lwjgl:${lwjglVersion}"
+    implementation "org.lwjgl.lwjgl:lwjgl-platform:${lwjglVersion}"
 
-	implementation fileTree(dir: "libs", include: "**.zip")
+    implementation fileTree(dir: "libs", include: "**.zip")
+    implementation fileTree(dir: "extra_libs", include: "**.jar")
 
-	implementation 'com.google.guava:guava:14.0.1'
+    implementation 'com.google.guava:guava:14.0.1'
 
-	// This is what MC 1.6 uses
-	implementation 'com.google.code.gson:gson:2.2.2'
+    // This is what MC 1.6 uses
+    implementation 'com.google.code.gson:gson:2.2.2'
 
-	implementation group: 'it.unimi.dsi', name: 'fastutil', version: '8.5.12'
+    implementation group: 'it.unimi.dsi', name: 'fastutil', version: '8.5.12'
 
-	implementation 'org.apache.commons:commons-lang3:3.13.0'
-}
-
-configurations {
-	compileClasspath.exclude(group: 'net.minecraft', module: 'minecraft-merged')
+    implementation 'org.apache.commons:commons-lang3:3.13.0'
 }
 
 configurations.all {
-	resolutionStrategy {
-		dependencySubstitution {
-			substitute module('org.lwjgl.lwjgl:lwjgl_util:2.9.1-nightly-20130708-debug3') with {
-				module("org.lwjgl.lwjgl:lwjgl_util:${lwjglVersion}")
-			}
-			substitute module('org.lwjgl.lwjgl:lwjgl:2.9.1-nightly-20130708-debug3') with {
-				module("org.lwjgl.lwjgl:lwjgl:${lwjglVersion}")
-			}
-		}
-		force "org.lwjgl.lwjgl:lwjgl-platform:${lwjglVersion}"
-	}
+    resolutionStrategy {
+        dependencySubstitution {
+            substitute module('org.lwjgl.lwjgl:lwjgl_util:2.9.1-nightly-20130708-debug3') with {
+                module("org.lwjgl.lwjgl:lwjgl_util:${lwjglVersion}")
+            }
+            substitute module('org.lwjgl.lwjgl:lwjgl:2.9.1-nightly-20130708-debug3') with {
+                module("org.lwjgl.lwjgl:lwjgl:${lwjglVersion}")
+            }
+        }
+        force "org.lwjgl.lwjgl:lwjgl-platform:${lwjglVersion}"
+    }
 }
 
 processResources {
-	inputs.property "version", project.version
-	filesMatching("fabric.mod.json") {
-		expand "version": project.version
-	}
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.encoding = "UTF-8"
+    it.options.encoding = "UTF-8"
 }
 
 java {
-	withSourcesJar()
+    withSourcesJar()
 }
 
 jar {
-	from sourceSets.main.output.resourcesDir
-	from sourceSets.main.output.classesDirs
-	from("LICENSE") {
-		rename { "${it}_${project.archivesBaseName}"}
-	}
+    from sourceSets.main.output.resourcesDir
+    from sourceSets.main.output.classesDirs
+    from("LICENSE") {
+        rename { "${it}_${project.archivesBaseName}"}
+    }
 }
 
 loom {
-	sourceCompatibility = JavaVersion.VERSION_17
-	targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 class BTWJarReplacer implements MinecraftJarProcessor<Spec> {
-	String path;
+    String name
+    String path
 
-	@javax.inject.Inject
-	BTWJarReplacer(String path) {
-		super()
-		this.path = path
-	}
+    @javax.inject.Inject
+    BTWJarReplacer(String name, String path) {
+        this.name = name
+        this.path = path
+    }
 
-	@Override
-	Spec buildSpec(SpecContext context) {
-		return new Spec() {
-			@Override
-			int hashCode() {
-				return super.hashCode()
-			}
-		}
-	}
+    @Override
+    Spec buildSpec(SpecContext context) {
+        return new Spec(path)
+    }
 
-	@Override
-	void processJar(java.nio.file.Path jar, Spec spec, ProcessorContext context) throws IOException {
-		// Replace the Minecraft jar with the custom one from BTW_dev.
-		// This is just a straight up file replacement, no remapping or anything.
-		if (!Files.exists(Paths.get(path, "build/BTW_dev/BTW_dev.zip"))) {
-			// Print a warning if the BTW_dev zip doesn't exist.
-			System.err.println("BTW_dev zip not found, skipping BTWJarReplacer")
-		} else {
-			Files.copy(Paths.get(path, "build/BTW_dev/BTW_dev.zip"), jar, StandardCopyOption.REPLACE_EXISTING)
-			// Add Javadocs
-			Files.copy(Paths.get(path, "build/BTW_dev/BTW_dev-javadoc.jar"), jar.resolveSibling(jar.getFileName().toString().replace(".jar", "-javadoc.jar")), StandardCopyOption.REPLACE_EXISTING)
-		}
-	}
+    @Override
+    void processJar(java.nio.file.Path jar, Spec spec, ProcessorContext context) throws IOException {
+        // Replace the Minecraft jar with the custom one from BTW_dev.
+        // This is just a straight up file replacement, no remapping or anything.
+        if (!Files.exists(Paths.get(path, "build_BTW/BTW_dev/BTW_dev.zip"))) {
+            // Print a warning if the BTW_dev zip doesn't exist.
+            System.err.println("BTW_dev zip not found, skipping BTWJarReplacer")
+        } else {
+            System.out.println("BTW_dev zip found, replacing Minecraft jar with BTW_dev jar.")
+            Files.copy(Paths.get(path, "build_BTW/BTW_dev/BTW_dev.zip"), jar, StandardCopyOption.REPLACE_EXISTING)
+            // Add Javadocs
+            Files.copy(Paths.get(path, "build_BTW/BTW_dev/BTW_dev-javadoc.jar"), jar.resolveSibling(jar.getFileName().toString().replace(".jar", "-javadoc.jar")), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
 
-	@Override
-	String getName() {
-		return "BTWJarReplacer";
-	}
+    @Override
+    String getName() {
+        return name
+    }
 
-	interface Spec extends MinecraftJarProcessor.Spec {
-	}
+    class Spec implements MinecraftJarProcessor.Spec {
+        String path
+
+        Spec(String path) {
+            this.path = path
+        }
+
+        @Override
+        int hashCode() {
+            if (!Files.exists(Paths.get(path, "build_BTW/BTW_dev/BTW_dev.zip"))) {
+                return name.hashCode()
+            } else {
+                return Files.getLastModifiedTime(Paths.get(path, "build_BTW/BTW_dev/BTW_dev.zip")).hashCode() ^ name.hashCode()
+            }
+        }
+    }
+
 }

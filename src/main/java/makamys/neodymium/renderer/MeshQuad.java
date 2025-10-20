@@ -1,7 +1,5 @@
 package makamys.neodymium.renderer;
 
-import lombok.experimental.UtilityClass;
-import lombok.val;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.util.Util;
 import org.lwjgl.util.vector.Vector3f;
@@ -10,7 +8,6 @@ import static makamys.neodymium.renderer.compat.RenderUtil.QUAD_OFFSET_XPOS;
 import static makamys.neodymium.renderer.compat.RenderUtil.QUAD_OFFSET_YPOS;
 import static makamys.neodymium.renderer.compat.RenderUtil.QUAD_OFFSET_ZPOS;
 
-@UtilityClass
 public final class MeshQuad {
     public final static int DEFAULT_BRIGHTNESS = Util.createBrightness(15, 15);
     public final static int DEFAULT_COLOR = 0xFFFFFFFF;
@@ -25,7 +22,7 @@ public final class MeshQuad {
     private static final ThreadLocal<Vectors> VECTORS = ThreadLocal.withInitial(Vectors::new);
 
     public static boolean processQuad(int[] tessBuffer, int tessOffset, int[] quadBuffer, int quadOffset, float offsetX, float offsetY, float offsetZ, int drawMode, ChunkMesh.Flags flags) {
-        val util = Neodymium.util;
+        var util = Neodymium.util;
         util.readMeshQuad(tessBuffer, tessOffset, quadBuffer, quadOffset, offsetX, offsetY, offsetZ, drawMode, flags);
         int stride = util.vertexSizeInQuadBuffer();
         boolean deleted = true;
@@ -52,7 +49,7 @@ public final class MeshQuad {
         float Y2 = Float.intBitsToFloat(quadBuffer[quadOffset + stride * 2 + QUAD_OFFSET_YPOS]);
         float Z2 = Float.intBitsToFloat(quadBuffer[quadOffset + stride * 2 + QUAD_OFFSET_ZPOS]);
 
-        val vectors = VECTORS.get();
+        var vectors = VECTORS.get();
         vectors.A.set(X1 - X0, Y1 - Y0, Z1 - Z0);
         vectors.B.set(X2 - X1, Y2 - Y1, Z2 - Z1);
         Vector3f.cross(vectors.A, vectors.B, vectors.C);

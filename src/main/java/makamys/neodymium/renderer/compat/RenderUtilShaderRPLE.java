@@ -1,12 +1,9 @@
 package makamys.neodymium.renderer.compat;
 
-import com.falsepattern.rple.api.client.RPLELightMapUtil;
-import com.falsepattern.rple.api.client.RPLEShaderConstants;
-import lombok.val;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.BufferWriter;
-import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.src.OpenGlHelper;
 import org.lwjgl.opengl.ARBVertexShader;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
@@ -50,8 +47,8 @@ public class RenderUtilShaderRPLE implements RenderUtil {
 
     @Override
     public void readMeshQuad(int[] tessBuffer, int tessOffset, int[] quadBuffer, int quadOffset, float offsetX, float offsetY, float offsetZ, int drawMode, ChunkMesh.Flags flags) {
-        val tessVertexSize = vertexSizeInTessellator();
-        val quadVertexSize = vertexSizeInQuadBuffer();
+        var tessVertexSize = vertexSizeInTessellator();
+        var quadVertexSize = vertexSizeInQuadBuffer();
 
         final int vertices = drawMode == GL_TRIANGLES ? 3 : 4;
         for (int vi = 0; vi < vertices; vi++) {
@@ -95,7 +92,7 @@ public class RenderUtilShaderRPLE implements RenderUtil {
 
     @Override
     public void writeMeshQuadToBuffer(int[] meshQuadBuffer, int quadOffset, BufferWriter out, int expectedStride) {
-        val vertexSize = vertexSizeInQuadBuffer();
+        var vertexSize = vertexSizeInQuadBuffer();
         for (int vi = 0; vi < 4; vi++) {
             final int offset = quadOffset + vi * vertexSize;
             for (int i = 0; i < vertexSize; i++) {
@@ -168,11 +165,11 @@ public class RenderUtilShaderRPLE implements RenderUtil {
      */
     @Override
     public void applyVertexAttributes(AttributeSet attributes) {
-        val stride = attributes.stride();
+        var stride = attributes.stride();
 
-        val entityAttrib = 10;
-        val midTexCoordAttrib = 11;
-        val tangentAttrib = 12;
+        var entityAttrib = 10;
+        var midTexCoordAttrib = 11;
+        var tangentAttrib = 12;
 
         // position   3 floats 12 bytes offset 0
         glVertexPointer(3, GL_FLOAT, stride, 0);
@@ -207,13 +204,13 @@ public class RenderUtilShaderRPLE implements RenderUtil {
         ARBVertexShader.glVertexAttribPointerARB(midTexCoordAttrib, 2, GL_FLOAT, false, stride, 64);
         ARBVertexShader.glEnableVertexAttribArrayARB(midTexCoordAttrib);
 
-        RPLELightMapUtil.enableVertexPointersVBO();
+        /*RPLELightMapUtil.enableVertexPointersVBO();
         ARBVertexShader.glVertexAttribPointerARB(RPLEShaderConstants.edgeTexCoordAttrib,
                                                  2,
                                                  GL_FLOAT,
                                                  false,
                                                  stride,
                                                  80);
-        ARBVertexShader.glEnableVertexAttribArrayARB(RPLEShaderConstants.edgeTexCoordAttrib);
+        ARBVertexShader.glEnableVertexAttribArrayARB(RPLEShaderConstants.edgeTexCoordAttrib);*/
     }
 }

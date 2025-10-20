@@ -80,7 +80,7 @@ public class Config extends BTWAddon {
         registerProperty("sortFrequency", "1", "Interval (in frames) between the sorting of transparent meshes. Increasing this will reduce CPU usage, but also increase the likelyhood of graphical artifacts appearing when transparent chunks are loaded.");
         registerProperty("fogOcclusion", "true", "Don't render meshes that are shrouded in fog. OptiFine also does this when fog is turned on, this setting makes Neodymium follow suit.");
         registerProperty("fogOcclusionWithoutFog", "false", "Do fog occlusion even if fog is disabled.");
-        registerProperty("VRAMSize", "512", "VRAM buffer size (MB). 512 seems to be a good value on Normal render distance. Increase this if you encounter warnings about the VRAM getting full. Does not affect RAM usage.");
+        //registerProperty("VRAMSize", "512", "VRAM buffer size (MB). 512 seems to be a good value on Normal render distance. Increase this if you encounter warnings about the VRAM getting full. Does not affect RAM usage.");
         registerProperty("renderFog", "auto", "Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine).\nValid values: true, false, auto");
         registerProperty("maxUnalignedQuadDistance", "2147483647", "Chunks further away than this distance (in chunks) will not have unaligned quads such as tall grass rendered.");
         registerProperty("replaceOpenGLSplash", "true", "DOESNT WORK: Replace splash that says 'OpenGL 1.2!' with 'OpenGL 3.3!'. Just for fun.");
@@ -102,7 +102,7 @@ public class Config extends BTWAddon {
         sortFrequency = Integer.parseInt(propertyValues.get("sortFrequency"));
         fogOcclusion = Boolean.parseBoolean(propertyValues.get("fogOcclusion"));
         fogOcclusionWithoutFog = Boolean.parseBoolean(propertyValues.get("fogOcclusionWithoutFog"));
-        VRAMSize = Integer.parseInt(propertyValues.get("VRAMSize"));
+        //VRAMSize = Integer.parseInt(propertyValues.get("VRAMSize"));
         renderFog = AutomatableBoolean.valueOf(propertyValues.get("renderFog").toUpperCase());
         maxUnalignedQuadDistance = Integer.parseInt(propertyValues.get("maxUnalignedQuadDistance"));
         replaceOpenGLSplash = Boolean.parseBoolean(propertyValues.get("replaceOpenGLSplash"));

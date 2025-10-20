@@ -1,7 +1,5 @@
 package makamys.neodymium.renderer;
 
-import lombok.val;
-import lombok.var;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.util.GuiHelper;
@@ -81,16 +79,16 @@ public class GPUMemoryManager {
         if(end() + mesh.bufferSize() >= bufferSizeBytes)
             return false;
 
-        val size = mesh.bufferSize();
+        var size = mesh.bufferSize();
         var insertIndex = -1;
 
         var nextBase = -1L;
         if(!sentMeshes.isEmpty()) {
             if(nextMesh < sentMeshes.size() - 1) {
-                val meshA = sentMeshes.get(nextMesh);
+                var meshA = sentMeshes.get(nextMesh);
                 Mesh meshB = null;
                 for(var i = nextMesh + 1; i < sentMeshes.size(); i++) {
-                    val meshC = sentMeshes.get(i);
+                    var meshC = sentMeshes.get(i);
                     if(meshC.gpuStatus == Mesh.GPUStatus.SENT) {
                         meshB = meshC;
                         break;
@@ -152,10 +150,10 @@ public class GPUMemoryManager {
                 nextMesh = 0;
                 timesReachedEnd++;
             }
-            val mesh = sentMeshes.get(nextMesh);
+            var mesh = sentMeshes.get(nextMesh);
 
             if (mesh.gpuStatus == GPUStatus.SENT) {
-                val offset = nextMesh == 0 ? 0 : sentMeshes.get(nextMesh - 1).getEnd();
+                var offset = nextMesh == 0 ? 0 : sentMeshes.get(nextMesh - 1).getEnd();
                 if (mesh.offset != offset) {
                     moveMeshInVBO(mesh, offset);
                     moved++;
@@ -266,8 +264,8 @@ public class GPUMemoryManager {
         if (sizeBytes == 0)
             return;
 
-        val targetEndBytes = targetOffsetBytes + sizeBytes;
-        val sourceEndBytes = sourceOffsetBytes + sizeBytes;
+        var targetEndBytes = targetOffsetBytes + sizeBytes;
+        var sourceEndBytes = sourceOffsetBytes + sizeBytes;
 
         glBindBuffer(GL_ARRAY_BUFFER, VBO);
         if (sourceOffsetBytes <= targetEndBytes && sourceEndBytes >= targetOffsetBytes) {
@@ -306,7 +304,7 @@ public class GPUMemoryManager {
     private static int createVBO(long sizeBytes) throws Exception {
         flushGLError();
 
-        val vbo = glGenBuffers();
+        var vbo = glGenBuffers();
         if (vbo == GL_ZERO)
             throw new Exception("Failed to create new VBO");
 
@@ -323,7 +321,7 @@ public class GPUMemoryManager {
     }
 
     private static int createVAO() throws Exception {
-        val vao = glGenVertexArrays();
+        var vao = glGenVertexArrays();
         if (vao == GL_ZERO)
             throw new Exception("Failed to create vertex array");
         return vao;
@@ -367,8 +365,8 @@ public class GPUMemoryManager {
     }
 
     private static long next16Megabyte(long size) {
-        val sixteenMegs = 16 * MEGABYTE;
-        val increments = size / sixteenMegs + 1;
+        var sixteenMegs = 16 * MEGABYTE;
+        var increments = size / sixteenMegs + 1;
         return increments * sixteenMegs;
     }
 }

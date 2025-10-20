@@ -1,7 +1,6 @@
 package makamys.neodymium.util;
 
-import lombok.val;
-import net.minecraft.client.Minecraft;
+import net.minecraft.src.Minecraft;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -91,25 +90,25 @@ public class Util {
     }
     
     public static double distSq(double x1, double y1, double z1, double x2, double y2, double z2) {
-        val dX = x1 - x2;
-        val dY = y1 - y2;
-        val dZ = z1 - z2;
+        var dX = x1 - x2;
+        var dY = y1 - y2;
+        var dZ = z1 - z2;
         return dX * dX + dY * dY + dZ * dZ;
     }
     
     public static void dumpTexture() {
-        val mc = Minecraft.getMinecraft();
-        val workingPath = mc.mcDataDir.toPath();
-        val terrainFile = workingPath.resolve("terrain.png").toFile();
+        var mc = Minecraft.getMinecraft();
+        var workingPath = mc.mcDataDir.toPath();
+        var terrainFile = workingPath.resolve("terrain.png").toFile();
         
-        val width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
-        val height = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        var width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        var height = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
         
-        val buf = BufferUtils.createByteBuffer(4 * width * height);
+        var buf = BufferUtils.createByteBuffer(4 * width * height);
         GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, buf);
         try {
-            val img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-            val intBuf = buf.asIntBuffer();
+            var img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            var intBuf = buf.asIntBuffer();
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
                     img.setRGB(x, y, intBuf.get());

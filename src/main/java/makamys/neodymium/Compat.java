@@ -2,18 +2,16 @@ package makamys.neodymium;
 
 import makamys.neodymium.mixin.PlayerUsageSnooperAccessor;
 
-import com.falsepattern.falsetweaks.api.ThreadedChunkUpdates;
 import java.util.Map;
 import makamys.neodymium.config.Config;
 import net.fabricmc.loader.impl.gui.FabricGuiEntry;
 import makamys.neodymium.util.virtualjar.IVirtualJar;
 import makamys.neodymium.util.virtualjar.VirtualJar;
 import net.fabricmc.loader.launch.common.FabricLauncherBase;
-import net.minecraft.launchwrapper.Launch;
 
 import org.lwjgl.opengl.GLContext;
 import net.minecraft.server.MinecraftServer;
-import shadersmod.client.Shaders;
+//import shadersmod.client.Shaders;
 import net.minecraft.src.GameSettings;
 
 import java.io.ByteArrayInputStream;
@@ -22,7 +20,7 @@ import java.io.InputStream;
 import java.util.List;
 
 import static makamys.neodymium.Constants.LOGGER;
-import net.minecraft.src.Minecraft;
+import net.minecraft.src.*;
 
 public class Compat {
     
@@ -73,13 +71,13 @@ public class Compat {
             IS_FALSE_TWEAKS_PRESENT = true;
         }*/
 
-        try {
+        /*try {
             if (Launch.classLoader.getClassBytes("shadersmod.client.Shaders") != null) {
                 IS_SHADERS_MOD_PRESENT = true;
             }
-        } catch (IOException e) {
+        } catch (IOException e) {*/
             IS_SHADERS_MOD_PRESENT = false;
-        }
+        //}
 
 
         IS_HODGEPODGE_SPEEDUP_ANIMATIONS_ENABLED = checkIfHodgepodgeSpeedupAnimationsIsEnabled();
@@ -181,16 +179,17 @@ public class Compat {
         if (!IS_SHADERS_MOD_PRESENT)
                     return;
 
-        if (Shaders.getShaderPackName() != null) {
+        /*if (Shaders.getShaderPackName() != null) {
             isShadersEnabled = true;
-        }
+        }*/
     }
 
     public static boolean isShadersShadowPass() {
         if (!IS_SHADERS_MOD_PRESENT)
             return false;
 
-        return Shaders.isShadowPass;
+        //return Shaders.isShadowPass;
+        return false;
     }
 
     private static void disableTriangulator() {
@@ -262,11 +261,11 @@ public class Compat {
     // is not installed.
     private static class FalseTweaksCompat {
         public static Tessellator getThreadTessellator() {
-            if (ThreadedChunkUpdates.isEnabled()) {
+            /*if (ThreadedChunkUpdates.isEnabled()) {
                 return ThreadedChunkUpdates.getThreadTessellator();
-            } else {
+            } else {*/
                 return Tessellator.instance;
-            }
+            //}
         }
     }
 

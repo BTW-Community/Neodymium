@@ -71,7 +71,7 @@ public class ChunkMesh extends Mesh {
             LOGGER.log(System.Logger.Level.ERROR, "Invalid state: tried to construct a chunk mesh before the previous one has finished constructing!");
         }
     }
-    
+
     public void addTessellatorData(Tessellator t) {
         tesselatorDataCount++;
         
@@ -107,7 +107,7 @@ public class ChunkMesh extends Mesh {
 
         int quadCount = t.vertexCount / verticesPerPrimitive;
 
-        val buf = quadBuf.get();
+        var buf = quadBuf.get();
         buf.ensureCapacity(quadCount * quadSize);
         for(int quadI = 0; quadI < quadCount; quadI++) {
             boolean deleted = MeshQuad.processQuad(t.rawBuffer, quadI * verticesPerPrimitive * tessellatorVertexSize, buf.data, buf.size, NeoRegion.toRelativeOffset(-t.xOffset), NeoRegion.toRelativeOffset(-t.yOffset), NeoRegion.toRelativeOffset(-t.zOffset), t.drawMode, FLAGS);
@@ -158,7 +158,7 @@ public class ChunkMesh extends Mesh {
     }
 
     public void finishConstruction() {
-        val buf = quadBuf.get();
+        var buf = quadBuf.get();
         quadCount = buf.size / Neodymium.util.quadSize();
         buffer = createBuffer(buf.data);
         bufferSize = buffer.limit();
@@ -169,10 +169,10 @@ public class ChunkMesh extends Mesh {
 
     //Used by FalseTweaks when cancelling a threaded render job
     public static void cancelRendering() {
-        val buf = quadBuf.get();
+        var buf = quadBuf.get();
         if (!buf.isEmpty()) {
             buf.reset();
-            LOGGER.debug("Cancelled unfinished render pass!");
+            LOGGER.log(System.Logger.Level.DEBUG, "Cancelled unfinished render pass!");
         }
     }
 
@@ -186,7 +186,7 @@ public class ChunkMesh extends Mesh {
         
         boolean sortByNormals = pass == 0;
 
-        val quadSize = Neodymium.util.quadSize();
+        var quadSize = Neodymium.util.quadSize();
         int[] indices = null;
         if(sortByNormals) {
             indices = threadBucketer.get().sort(quads, quadSize, quadCount);
@@ -378,11 +378,11 @@ public class ChunkMesh extends Mesh {
             if (resultBuffer == null || resultBuffer.length < quadCount) {
                 resultBuffer = new int[quadCount];
             }
-            val result = resultBuffer;
+            var result = resultBuffer;
             int offset = 0;
             for (int i = 0; i < bucketCount; i++) {
-                val bucket = buckets[NORMAL_ORDER_TO_QUAD_NORMAL[i]];
-                val size = bucket.size();
+                var bucket = buckets[NORMAL_ORDER_TO_QUAD_NORMAL[i]];
+                var size = bucket.size();
                 bucket.toArray(result, 0, offset, size);
                 offset += size;
             }

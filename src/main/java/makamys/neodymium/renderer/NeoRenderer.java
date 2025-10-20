@@ -1,5 +1,4 @@
 package makamys.neodymium.renderer;
-import lombok.var;
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
@@ -104,10 +103,10 @@ public class NeoRenderer {
         if (!hasInited)
             return 0;
 
-        val mc = Minecraft.getMinecraft();
-        val opaquePass = renderPass == 0;
-        val isShadowPass = Compat.isShadersShadowPass();
-        val shouldRender = rendererActive && renderWorld;
+        var mc = Minecraft.getMinecraft();
+        var opaquePass = renderPass == 0;
+        var isShadowPass = Compat.isShadersShadowPass();
+        var shouldRender = rendererActive && renderWorld;
 
         if (isFirstPass) {
             renderedMeshesRender = 0;
@@ -146,7 +145,7 @@ public class NeoRenderer {
         transformedOrigin.set(0, 0, 0, 1);
         Matrix4f.transform(modelViewMatrixInv, transformedOrigin, transformedOrigin);
 
-        val rve = Minecraft.getMinecraft().renderViewEntity;
+        var rve = Minecraft.getMinecraft().renderViewEntity;
 
         eyePosX = rve.lastTickPosX + (rve.posX - rve.lastTickPosX) * alpha;
         eyePosY = rve.lastTickPosY + (rve.posY - rve.lastTickPosY) * alpha + rve.getEyeHeight();
@@ -169,7 +168,7 @@ public class NeoRenderer {
             }
 
             if (gcCounter % 4 == 0) {
-                for (val mem : mems)
+                for (var mem : mems)
                     mem.runGC(false);
             }
             gcCounter++;
@@ -177,7 +176,7 @@ public class NeoRenderer {
             if (showMemoryDebugger) {
                 int yOff = 20;
                 boolean drawing = false;
-                for (val mem : mems) {
+                for (var mem : mems) {
                     if (mem != null) {
                         if (!drawing) {
                             drawing = true;
@@ -200,7 +199,7 @@ public class NeoRenderer {
     }
 
     private void sortMeshes(boolean pass0, boolean pass1) {
-        for (val mem: mems) {
+        for (var mem: mems) {
             for (NeoRegion r : loadedRegionsMap.values()) {
                 r.getRenderData(mem).sort(eyePosX, eyePosY, eyePosZ, pass0, pass1);
             }
@@ -216,7 +215,7 @@ public class NeoRenderer {
         loadedRegionsList.addAll(loadedRegionsMap.values());
         loadedRegionsList.sort(Comparators.REGION_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ));
 
-        for (val mem: mems) {
+        for (var mem: mems) {
             mem.piFirst.clear();
             mem.piCount.clear();
             int order = mem.pass == 0 ? 1 : -1;
@@ -236,7 +235,7 @@ public class NeoRenderer {
                             renderedMeshesRender += meshes;
                         }
                         for (int j = mem.piCount.position() - meshes; j < mem.piCount.position(); j++) {
-                            val count = mem.piCount.get(j) / 4;
+                            var count = mem.piCount.get(j) / 4;
                             if (shadowPass) {
                                 renderedQuadsShadow += count;
                             } else {
@@ -323,7 +322,7 @@ public class NeoRenderer {
 
     private void mainLoop() {
         if (!tasks.isEmpty()) {
-            val task = tasks.first();
+            var task = tasks.first();
             if (task.timestamp - frameCounter < 0) {
                 tasks.pollFirst();
                 task.task.run();
@@ -391,7 +390,7 @@ public class NeoRenderer {
     Matrix4f projMatrix = new Matrix4f();
 
     private int render(int pass, double alpha) {
-        val mems = memMap.get(pass);
+        var mems = memMap.get(pass);
         if (mems == null)
             return 0;
 
@@ -412,11 +411,11 @@ public class NeoRenderer {
             u_renderOffset = glGetUniformLocation(getShaderProgram(pass), "renderOffset");
         }
 
-        val er = Minecraft.getMinecraft().entityRenderer;
+        var er = Minecraft.getMinecraft().entityRenderer;
         er.enableLightmap(alpha);
 
         var rendered = 0;
-        for (val mem: mems) {
+        for (var mem: mems) {
             glBindVertexArray(mem.VAO);
             int oldLimit = mem.piFirst.limit();
 
@@ -557,7 +556,7 @@ public class NeoRenderer {
     }
 
     private GPUMemoryManager initMemoryManager(int pass) throws Exception {
-        val mem = new GPUMemoryManager(mems.size(), pass);
+        var mem = new GPUMemoryManager(mems.size(), pass);
         mems.add(mem);
         memMap.computeIfAbsent(pass, p -> new ArrayList<>()).add(mem);
 
@@ -649,11 +648,11 @@ public class NeoRenderer {
         glDeleteProgram(shaderProgramsFog[1]);
         glDeleteProgram(shaderProgramsNoFog[0]);
         glDeleteProgram(shaderProgramsNoFog[1]);
-        for (val mem: mems) {
+        for (var mem: mems) {
             mem.destroy();
         }
 
-        for (val region: loadedRegionsList) {
+        for (var region: loadedRegionsList) {
             region.destroy();
         }
     }
@@ -748,7 +747,7 @@ public class NeoRenderer {
         }
         boolean sent = false;
         GPUMemoryManager mem = null;
-        val memArr = memMap.get(mesh.pass);
+        var memArr = memMap.get(mesh.pass);
         if (memArr != null)
             for (int i = 0; i < memArr.size(); i++) {
                 mem = memArr.get(i);
@@ -783,7 +782,7 @@ public class NeoRenderer {
     public void removeMesh(Mesh mesh) {
         if (mesh == null) return;
 
-        val mem = mesh.attachedManager;
+        var mem = mesh.attachedManager;
         if (mem != null) {
             mesh.attachedManager.deleteMesh(mesh);
             if (mesh.containingRegion != null) {
@@ -809,7 +808,7 @@ public class NeoRenderer {
         }
         text.add("VRAM buffers:");
         for (int i = 0; i < mems.size(); i++) {
-            val mem = mems.get(i);
+            var mem = mems.get(i);
             text.addAll(mem.debugText());
         }
         if (rendererSpeedup > 0) {

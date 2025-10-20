@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
-import lombok.val;
 import makamys.neodymium.renderer.compat.RenderUtil;
 import makamys.neodymium.renderer.compat.RenderUtilRPLE;
 import makamys.neodymium.renderer.compat.RenderUtilShaderRPLE;
@@ -135,7 +134,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     public void onConnectToServer() {
         Config.reloadConfig();
         ChatUtil.resetShownChatMessages();
-        Compat.reset();
+        //Compat.reset();
         WarningHelper.reset();
     }
     
@@ -362,8 +361,8 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     }
 
     private static void updateRenderUtil() {
-        val hasRPLE = Compat.isRPLEModPresent();
-        val hasShaders = Compat.isOptiFineShadersEnabled();
+        var hasRPLE = Compat.isRPLEModPresent();
+        var hasShaders = Compat.isOptiFineShadersEnabled();
 
         if (hasShaders) {
             if (hasRPLE) {

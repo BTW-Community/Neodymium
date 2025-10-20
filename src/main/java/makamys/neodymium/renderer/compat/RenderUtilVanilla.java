@@ -1,5 +1,4 @@
 package makamys.neodymium.renderer.compat;
-import lombok.val;
 import makamys.neodymium.config.Config;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.MeshQuad;
@@ -29,8 +28,8 @@ public class RenderUtilVanilla implements RenderUtil {
 
     @Override
     public void readMeshQuad(int[] tessBuffer, int tessOffset, int[] quadBuffer, int quadOffset, float offsetX, float offsetY, float offsetZ, int drawMode, ChunkMesh.Flags flags) {
-        val tessVertexSize = vertexSizeInTessellator();
-        val quadVertexSize = vertexSizeInQuadBuffer();
+        var tessVertexSize = vertexSizeInTessellator();
+        var quadVertexSize = vertexSizeInQuadBuffer();
 
         int vertices = drawMode == GL11.GL_TRIANGLES ? 3 : 4;
         for(int vi = 0; vi < vertices; vi++) {
@@ -75,7 +74,7 @@ public class RenderUtilVanilla implements RenderUtil {
 
     @Override
     public void writeMeshQuadToBuffer(int[] meshQuadBuffer, int quadOffset, BufferWriter out, int expectedStride) {
-        val vertexSize = vertexSizeInQuadBuffer();
+        var vertexSize = vertexSizeInQuadBuffer();
         for(int vi = 0; vi < 4; vi++) {
             int offset = quadOffset + vi * vertexSize;
             out.writeFloat(Float.intBitsToFloat(meshQuadBuffer[offset + QUAD_OFFSET_XPOS]));

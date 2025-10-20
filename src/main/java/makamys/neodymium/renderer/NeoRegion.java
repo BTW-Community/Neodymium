@@ -116,9 +116,12 @@ public class NeoRegion {
 			this.originY = originY;
 			this.originZ = originZ;
 		}
-        
-        @Getter
-		private final List<Mesh> sentMeshes = new ArrayList<Mesh>();
+
+        public List<Mesh> getSentMeshes() {
+            return sentMeshes;
+        }
+
+        private final List<Mesh> sentMeshes = new ArrayList<Mesh>();
         public int batchLimit;
         public int batchFirst;
         
@@ -132,7 +135,7 @@ public class NeoRegion {
         }
     }
 
-    public RenderData getRenderData() {
+    public List<RenderData> getRenderData() {
         return renderData;
     }
 }

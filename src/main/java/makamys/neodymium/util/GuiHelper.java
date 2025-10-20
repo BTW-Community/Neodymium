@@ -2,7 +2,6 @@ package makamys.neodymium.util;
 
 import net.minecraft.src.Tessellator;
 
-import lombok.val;
 import makamys.neodymium.Compat;
 import org.lwjgl.opengl.GL11;
 
@@ -31,7 +30,7 @@ public class GuiHelper {
     }
     
     public static void drawRectangle(int x, int y, int w, int h, int color) {
-        val tessellator = Compat.tessellator();
+        var tessellator = Compat.tessellator();
         tessellator.setColorOpaque_I(color);
         tessellator.addVertex(x, y, 0);
         tessellator.addVertex(x, y+h, 0);
@@ -41,7 +40,7 @@ public class GuiHelper {
 
     
     public static void drawRectangle(int x, int y, int w, int h, int color, int opacity) {
-        val tessellator = Compat.tessellator();
+        var tessellator = Compat.tessellator();
         tessellator.setColorRGBA_I(color, opacity);
         tessellator.addVertex(x, y, 0);
         tessellator.addVertex(x, y+h, 0);
@@ -51,7 +50,7 @@ public class GuiHelper {
     }
     
     public static void end() {
-        val tessellator = Compat.tessellator();
+        var tessellator = Compat.tessellator();
         tessellator.draw();
         GL11.glDisable(GL11.GL_BLEND);
 
