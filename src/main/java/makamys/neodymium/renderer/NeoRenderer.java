@@ -1,6 +1,5 @@
 package makamys.neodymium.renderer;
 
-import lombok.val;
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
@@ -8,13 +7,8 @@ import makamys.neodymium.ducks.IWorldRenderer;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.*;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.WorldRenderer;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.EnumChatFormatting;
-import net.minecraft.world.ChunkCoordIntPair;
-import net.minecraft.world.World;
+import makamys.neodymium.util.Util;
+import net.minecraft.src.*;
 import org.lwjgl.BufferUtils;
 
 import makamys.neodymium.mixin.NetClientHandlerAccessor;
@@ -300,8 +294,8 @@ public class NeoRenderer {
         glBindVertexArray(VAO);    
 
         if (!Compat.isShaders()) {
-        glUseProgram(shader);
-        updateUniforms(alpha, pass);
+            glUseProgram(shader);
+            updateUniforms(alpha, pass);
         }
         
         if (isWireframeEnabled()) {
@@ -326,9 +320,9 @@ public class NeoRenderer {
             if (Compat.isShaders()) {
                 GL11.glMatrixMode(GL_MODELVIEW);
 
-                val offsetX = (float) (region.originX - eyePosX);
-                val offsetY = (float) ((region.originY - eyePosY) + 0.12);
-                val offsetZ = (float) (region.originZ - eyePosZ);
+                var offsetX = (float) (region.originX - eyePosX);
+                var offsetY = (float) ((region.originY - eyePosY) + 0.12);
+                var offsetZ = (float) (region.originZ - eyePosZ);
 
                 GL11.glPushMatrix();
                 GL11.glTranslatef(offsetX, offsetY, offsetZ);
@@ -340,20 +334,21 @@ public class NeoRenderer {
 
             if (Compat.isShaders())
                 GL11.glPopMatrix();
-        }
+            }
         Util.setPositionAndLimit(piFirst[pass], 0, oldLimit);
         Util.setPositionAndLimit(piCount[pass], 0, oldLimit);
-        
+
         if (isWireframeEnabled()) {
             GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
         }
-        
+
         if (!Compat.isShaders()) {
-        glUseProgram(0);
-        return rendered;
-    }
+            glUseProgram(0);
+            return rendered;
+        }
 
         glBindVertexArray(0);
+        return rendered;
     }
     
     private void updateGLValues() {
@@ -485,10 +480,10 @@ public class NeoRenderer {
         // tangent    4 floats 16 bytes offset 48
         // midtexture 2 floats  8 bytes offset 64
         if (Compat.isShaders()) {
-            val stride = 72;
-            val entityAttrib = 10;
-            val midTexCoordAttrib = 11;
-            val tangentAttrib = 12;
+            var stride = 72;
+            var entityAttrib = 10;
+            var midTexCoordAttrib = 11;
+            var tangentAttrib = 12;
 
             // position   3 floats 12 bytes offset 0
             GL11.glVertexPointer(3, GL11.GL_FLOAT, stride, 0);

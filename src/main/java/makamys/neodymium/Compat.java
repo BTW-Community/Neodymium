@@ -81,7 +81,7 @@ public class Compat {
                     return;
                 }
             } catch(Exception e) {
-                LOGGER.warn("Failed to get shader pack name");
+                LOGGER.log(System.Logger.Level.WARNING, "Failed to get shader pack name");
                 e.printStackTrace();
             }
         } catch (ClassNotFoundException e) {
