@@ -1,12 +1,5 @@
 #version 140
 #extension GL_ARB_explicit_attrib_location : enable
-precision highp float;
-precision highp int;
-precision lowp sampler2D;
-precision lowp samplerCube;
-precision mediump int;
-precision lowp sampler2D;
-precision lowp samplerCube;
 layout (location = ATTRIB_POS) in vec3 aPos;
 layout (location = ATTRIB_TEXTURE) in vec2 aTexCoord;
 #ifdef RPLE
@@ -57,22 +50,22 @@ void main()
 	BTexCoord = aBTexCoord;
 #endif
 	Color = aColor;
-	
+
 	Viewport = viewport;
-//	ProjInv = projInv;
+	//ProjInv = projInv;
 	FogColor = fogColor;
-	
+
 	if(fogStartEnd.x >= 0.0 && fogStartEnd.y >= 0.0){
 		float s = fogStartEnd.x;
 		float e = fogStartEnd.y;
 		float c = length(untransformedPos);
-		
+
 		float fogFactor = fogMode == 0x2601
 						? clamp((e - c) / (e - s), 0, 1) /* GL_LINEAR */
 						: exp(-fogDensity * c); /* GL_EXP */
-						
-		
-		FogFactor = fogFactor;	
+
+
+		FogFactor = fogFactor;
 	} else {
 		FogFactor = -1.0;
 	}

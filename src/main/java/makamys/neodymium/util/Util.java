@@ -1,5 +1,6 @@
 package makamys.neodymium.util;
 
+import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.minecraft.src.Minecraft;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -19,13 +20,10 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import net.fabricmc.loader.impl.FabricLoaderImpl;
-import java.util.Map;
-
 public class Util {
-    
+
     private static boolean allowResourceOverrides = Boolean.parseBoolean(System.getProperty("neodymium.allowResourceOverrides", "false"));
-    
+
     public static Path getResourcePath(String relPath) {
         if(allowResourceOverrides) {
             File overrideFile = new File(new File(FabricLoaderImpl.INSTANCE.getGameDir().toFile(), "neodymium/resources"), relPath);
@@ -33,26 +31,26 @@ public class Util {
                 return overrideFile.toPath();
             }
         }
-        
+
         try {
             URL resourceURL = Util.class.getClassLoader().getResource(relPath);
-            
+
             switch(resourceURL.getProtocol()) {
-            case "jar":
-                String urlString = resourceURL.getPath();
-                int lastExclamation = urlString.lastIndexOf('!');
-                String newURLString = urlString.substring(0, lastExclamation);
-                return FileSystems.newFileSystem(new File(URI.create(newURLString)).toPath()).getPath(relPath);
-            case "file":
-                return new File(URI.create(resourceURL.toString())).toPath();
-            default:
-                return null;
+                case "jar":
+                    String urlString = resourceURL.getPath();
+                    int lastExclamation = urlString.lastIndexOf('!');
+                    String newURLString = urlString.substring(0, lastExclamation);
+                    return FileSystems.newFileSystem(new File(URI.create(newURLString)).toPath()).getPath(relPath);
+                case "file":
+                    return new File(URI.create(resourceURL.toString())).toPath();
+                default:
+                    return null;
             }
         } catch(IOException e) {
             return null;
         }
     }
-    
+
     public static String readFile(String path){
         try {
             return new String(Files.readAllBytes(Util.getResourcePath(path)));
@@ -61,7 +59,7 @@ public class Util {
         }
         return "";
     }
-    
+
     public static byte[] byteBufferToArray(ByteBuffer buffer) {
         byte[] dst = new byte[buffer.limit()];
         int pos = buffer.position();
@@ -70,7 +68,7 @@ public class Util {
         buffer.position(pos);
         return dst;
     }
-    
+
     public static int[] intBufferToArray(IntBuffer buffer) {
         int[] dst = new int[buffer.limit()];
         int pos = buffer.position();
@@ -79,7 +77,7 @@ public class Util {
         buffer.position(pos);
         return dst;
     }
-    
+
     public static float[] floatBufferToArray(FloatBuffer buffer) {
         float[] dst = new float[buffer.limit()];
         int pos = buffer.position();
@@ -88,22 +86,22 @@ public class Util {
         buffer.position(pos);
         return dst;
     }
-    
+
     public static double distSq(double x1, double y1, double z1, double x2, double y2, double z2) {
         var dX = x1 - x2;
         var dY = y1 - y2;
         var dZ = z1 - z2;
         return dX * dX + dY * dY + dZ * dZ;
     }
-    
+
     public static void dumpTexture() {
         var mc = Minecraft.getMinecraft();
         var workingPath = mc.mcDataDir.toPath();
         var terrainFile = workingPath.resolve("terrain.png").toFile();
-        
+
         var width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
         var height = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
-        
+
         var buf = BufferUtils.createByteBuffer(4 * width * height);
         GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, buf);
         try {
@@ -121,11 +119,11 @@ public class Util {
         }
         ChatUtil.showChatMessage("Dumped terrain texture to: " + terrainFile.getAbsolutePath());
     }
-    
+
     public static int createBrightness(int sky, int block) {
         return sky << 20 | block << 4;
     }
-    
+
     public static void setPositionAndLimit(Buffer buffer, int position, int limit) {
         buffer.position(position);
         buffer.limit(limit);

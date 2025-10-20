@@ -16,8 +16,6 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import makamys.neodymium.config.Config;
-
-import makamys.neodymium.mixin.TessellatorAccessor;
 import makamys.neodymium.ducks.NeodymiumWorldRenderer;
 import makamys.neodymium.util.BufferWriter;
 import makamys.neodymium.util.Util;
@@ -107,13 +105,13 @@ public class ChunkMesh extends Mesh {
 //        }
         FLAGS.hasBrightness = t.hasBrightness;
         FLAGS.hasColor = t.hasColor;
-        
+
         int tessellatorVertexSize = Neodymium.util.vertexSizeInTessellator();
         int polygonSize = Neodymium.util.polygonSize(vertices);
 
         int polygonCount = t.vertexCount / vertices;
 
-        val buf = polygonBuf.get();
+        var buf = polygonBuf.get();
         buf.ensureCapacity(polygonCount * polygonSize);
         for(int polygonI = 0; polygonI < polygonCount; polygonI++) {
             boolean deleted = MeshPolygon.processPolygon(t.rawBuffer, polygonI * vertices * tessellatorVertexSize, buf.data, buf.size, NeoRegion.toRelativeOffset(-t.xOffset), NeoRegion.toRelativeOffset(-t.yOffset), NeoRegion.toRelativeOffset(-t.zOffset), vertices, FLAGS);
@@ -135,7 +133,7 @@ public class ChunkMesh extends Mesh {
                         for(String warning : warnings) {
                             LOGGER.log(System.Logger.Level.ERROR, "Warning: " + warning);
                         }
-                        LOGGER.log(System.Logger.Level.ERROR, "(World renderer pos: ({}, {}, {}), Tessellator pos: ({}, {}, {}), Tessellation count: {}", wr.posX, wr.posY, wr.posZ, ((TessellatorAccessor) t).getXOffset(), ((TessellatorAccessor) t).getYOffset(), ((TessellatorAccessor) t).getZOffset(), tesselatorDataCount);
+                        LOGGER.log(System.Logger.Level.ERROR, "(World renderer pos: ({}, {}, {}), Tessellator pos: ({}, {}, {}), Tessellation count: {}", wr.posX, wr.posY, wr.posZ, t.xOffset, t.yOffset, t.zOffset, tesselatorDataCount);
                         LOGGER.log(System.Logger.Level.ERROR, "Stack trace:");
                         try {
                             // Generate a stack trace
@@ -154,7 +152,7 @@ public class ChunkMesh extends Mesh {
     }
     
     private static String tessellatorToString(Tessellator t) {
-        return "(" + ((TessellatorAccessor) t).getXOffset() + "," + ((TessellatorAccessor) t).getYOffset() + "," + ((TessellatorAccessor) t).getZOffset() + ")";
+        return "(" + t.xOffset + ", " + t.yOffset + ", " + t.zOffset + ")";
     }
 
     private int bufferSize = 0;

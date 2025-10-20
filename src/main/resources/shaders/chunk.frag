@@ -1,11 +1,4 @@
 #version 140
-precision highp float;
-precision highp int;
-precision lowp sampler2D;
-precision lowp samplerCube;
-precision mediump int;
-precision lowp sampler2D;
-precision lowp samplerCube;
 out vec4 FragColor;
 
 in vec2 TexCoord;
@@ -39,9 +32,9 @@ void main()
 	/ 32768.0
 #endif
 	);
-	
+
 	vec4 colorMult = Color/256.0;
-	
+
 	vec4 lightyColor =
 #ifdef RPLE
 	// RPLE assumes that we're using the legacy opengl pipeline, so it creates 3 textures:
@@ -58,13 +51,13 @@ void main()
 	texture(lightTex, (BTexCoord + 8.0) / 256.0);
 #endif
 
-	vec4 rasterColor = 
+	vec4 rasterColor =
 #ifdef PASS_0
 		vec4((texColor.xyz * colorMult.xyz) * lightyColor.xyz, texColor.w);
 #else
 		(texColor * colorMult) * lightyColor;
 #endif
-	
+
 #ifdef RENDER_FOG
 		FragColor = vec4(mix(FogColor.xyz, rasterColor.xyz, FogFactor), rasterColor.w);
 #else

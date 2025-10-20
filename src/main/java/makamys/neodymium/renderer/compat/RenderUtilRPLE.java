@@ -1,4 +1,5 @@
 package makamys.neodymium.renderer.compat;
+
 import makamys.neodymium.config.Config;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;
@@ -23,8 +24,8 @@ public class RenderUtilRPLE implements RenderUtil {
 
     @Override
     public void readMeshPolygon(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, int vertices, ChunkMesh.Flags flags) {
-        val tessVertexSize = vertexSizeInTessellator();
-        val polygonVertexSize = vertexSizeInPolygonBuffer();
+        var tessVertexSize = vertexSizeInTessellator();
+        var polygonVertexSize = vertexSizeInPolygonBuffer();
 
         for(int vi = 0; vi < vertices; vi++) {
             int tI = tessOffset + vi * tessVertexSize;
@@ -89,8 +90,6 @@ public class RenderUtilRPLE implements RenderUtil {
         return 3 + 2 + 1 + 1 + 3 + 2;
     }
 
-    private RenderUtilRPLE() {}
-
     @Override
     public int vertexSizeInPolygonBuffer() {
         // pos + uv + color + brightnessRGB
@@ -109,29 +108,5 @@ public class RenderUtilRPLE implements RenderUtil {
         attributes.addAttribute("BRIGHTNESS_RED", 2, 2, GL_SHORT);
         attributes.addAttribute("BRIGHTNESS_GREEN", 2, 2, GL_SHORT);
         attributes.addAttribute("BRIGHTNESS_BLUE", 2, 2, GL_SHORT);
-    }
-
-    @Override
-    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset]) + offsetX);
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 1]) + offsetY);
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 2]) + offsetZ);
-
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_U] = tessBuffer[tessOffset + 3];
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_V] = tessBuffer[tessOffset + 4];
-
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tessOffset + 5] : DEFAULT_COLOR;
-
-        // TODO normals?
-
-        if (flags.hasBrightness) {
-            polygonBuffer[polygonOffset + POLYGON_OFFSET_BR] = tessBuffer[tessOffset + 7];
-            polygonBuffer[polygonOffset + POLYGON_OFFSET_BG] = tessBuffer[tessOffset + 8];
-            polygonBuffer[polygonOffset + POLYGON_OFFSET_BB] = tessBuffer[tessOffset + 9];
-        } else {
-            polygonBuffer[polygonOffset + POLYGON_OFFSET_BR] = DEFAULT_BRIGHTNESS;
-            polygonBuffer[polygonOffset + POLYGON_OFFSET_BG] = DEFAULT_BRIGHTNESS;
-            polygonBuffer[polygonOffset + POLYGON_OFFSET_BB] = DEFAULT_BRIGHTNESS;
-        }
     }
 }

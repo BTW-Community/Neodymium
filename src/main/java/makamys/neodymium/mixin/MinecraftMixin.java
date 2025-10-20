@@ -30,7 +30,8 @@ public class MinecraftMixin {
 
     @Shadow @Final public Profiler mcProfiler;
 
-    @Shadow private String debugProfilerName;
+    @Shadow
+    public String debugProfilerName;
 
     @Inject(method = "loadWorld(Lnet/minecraft/src/WorldClient;Ljava/lang/String;)V", at = @At("HEAD"))
     private void loadWorldMixin(WorldClient par1WorldClient, String par2Str, CallbackInfo ci) {

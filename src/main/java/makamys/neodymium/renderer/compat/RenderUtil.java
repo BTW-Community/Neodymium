@@ -31,6 +31,4 @@ public interface RenderUtil {
     default void applyVertexAttributes(AttributeSet attributes) {
         attributes.enable();
     }
-
-    void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags);
 }

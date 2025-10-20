@@ -15,6 +15,7 @@ accessible field net/minecraft/src/Tessellator zOffset D
 accessible field net/minecraft/src/Tessellator vertexCount I
 accessible field net/minecraft/src/Tessellator hasBrightness Z
 accessible field net/minecraft/src/Tessellator hasColor Z
+accessible field net/minecraft/src/Tessellator hasTexture Z
 accessible field net/minecraft/src/RenderGlobal renderersBeingClipped I
 accessible field net/minecraft/src/RenderGlobal renderersBeingOccluded I
 accessible field net/minecraft/src/RenderGlobal renderersLoaded I

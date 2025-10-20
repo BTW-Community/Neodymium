@@ -1,8 +1,9 @@
 package makamys.neodymium.renderer.compat;
-import net.minecraft.src.OpenGlHelper;
+
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.BufferWriter;
+import net.minecraft.src.OpenGlHelper;
 import org.lwjgl.opengl.ARBVertexShader;
 
 import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_BRIGHTNESS;
@@ -14,7 +15,6 @@ import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_INT;
 import static org.lwjgl.opengl.GL13.*;
 import static org.lwjgl.opengl.GL20.*;
-
 
 public class RenderUtilShaders implements RenderUtil {
     public static final RenderUtilShaders INSTANCE = new RenderUtilShaders();
@@ -61,7 +61,7 @@ public class RenderUtilShaders implements RenderUtil {
 
             System.arraycopy(tessBuffer, tI + 7, polygonBuffer, qI + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
         }
-        }
+    }
 
     @Override
     public void writeMeshPolygonToBuffer(int[] meshPolygonBuffer, int polygonOffset, BufferWriter out, int expectedStride, int verticesPerPolygon) {
@@ -80,9 +80,6 @@ public class RenderUtilShaders implements RenderUtil {
     public int vertexSizeInTessellator() {
         // pos + uv + color + brightness + entityData + normal + tangent + midtexture
         return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2;
-    }
-
-    private RenderUtilShaders() {
     }
 
     @Override
@@ -165,21 +162,5 @@ public class RenderUtilShaders implements RenderUtil {
 
         ARBVertexShader.glVertexAttribPointerARB(midTexCoordAttrib, 2, GL_FLOAT, false, stride, 64);
         ARBVertexShader.glEnableVertexAttribArrayARB(midTexCoordAttrib);
-    }
-
-    @Override
-    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset]) + offsetX);
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 1]) + offsetY);
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessOffset + 2]) + offsetZ);
-
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_U] = tessBuffer[tessOffset + 3];
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_V] = tessBuffer[tessOffset + 4];
-
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tessOffset + 5] : DEFAULT_COLOR;
-
-        polygonBuffer[polygonOffset + POLYGON_OFFSET_B] = flags.hasBrightness ? tessBuffer[tessOffset + 6] : DEFAULT_BRIGHTNESS;
-
-        System.arraycopy(tessBuffer, tessOffset + 7, polygonBuffer, polygonOffset + POLYGON_OFFSET_OPTIFINE_START, POLYGON_OFFSET_OPTIFINE_COUNT);
     }
 }

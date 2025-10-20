@@ -23,7 +23,7 @@ abstract class MixinRenderGlobal {
     private boolean nd$isInsideUpdateRenderers;
 
     @Shadow
-    private WorldRenderer[] sortedWorldRenderers;
+    public WorldRenderer[] sortedWorldRenderers;
 
     @Inject(method = "renderAllRenderLists",
             at = @At(value = "HEAD"),

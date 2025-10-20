@@ -1,8 +1,9 @@
 package makamys.neodymium.renderer.compat;
+
 import makamys.neodymium.renderer.ChunkMesh;
-import net.minecraft.src.OpenGlHelper;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.BufferWriter;
+import net.minecraft.src.OpenGlHelper;
 import org.lwjgl.opengl.ARBVertexShader;
 
 import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_BRIGHTNESS;
@@ -13,9 +14,6 @@ import static org.lwjgl.opengl.GL20.*;
 
 public class RenderUtilShaderRPLE implements RenderUtil {
     public static final RenderUtilShaderRPLE INSTANCE = new RenderUtilShaderRPLE();
-
-    private RenderUtilShaderRPLE() {
-    }
 
     public static final int POLYGON_OFFSET_U = 3;
     public static final int POLYGON_OFFSET_V = 4;
@@ -43,8 +41,8 @@ public class RenderUtilShaderRPLE implements RenderUtil {
 
     @Override
     public void readMeshPolygon(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, int vertices, ChunkMesh.Flags flags) {
-        val tessVertexSize = vertexSizeInTessellator();
-        val polygonVertexSize = vertexSizeInPolygonBuffer();
+        var tessVertexSize = vertexSizeInTessellator();
+        var polygonVertexSize = vertexSizeInPolygonBuffer();
 
         for (int vi = 0; vi < vertices; vi++) {
             final int tI = tessOffset + vi * tessVertexSize;
@@ -93,11 +91,6 @@ public class RenderUtilShaderRPLE implements RenderUtil {
     public int vertexSizeInTessellator() {
         // pos + uv + color + brightnessR + entityData + normal + tangent + midtexture + brightnessGB + edgeTexture
         return 3 + 2 + 1 + 1 + 2 + 3 + 4 + 2 + 2 + 2;
-    }
-
-    @Override
-    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
-
     }
 
     @Override

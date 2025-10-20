@@ -15,7 +15,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(EntityRenderer.class)
 public class EntityRendererMixin {
     @Shadow private Minecraft mc;
+    @Unique
     private static boolean openGL14;
+    @Unique
     private static boolean field_153211_u;
 
     @Inject(method = "<init>", at = @At("RETURN"))

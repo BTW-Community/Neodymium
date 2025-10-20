@@ -1,4 +1,5 @@
 package makamys.neodymium.renderer.compat;
+
 import makamys.neodymium.config.Config;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;
@@ -41,7 +42,7 @@ public class RenderUtilVanilla implements RenderUtil {
 
             polygonBuffer[qI + POLYGON_OFFSET_B] = flags.hasBrightness ? tessBuffer[tI + 7] : DEFAULT_BRIGHTNESS;
         }
-        }
+    }
 
     @Override
     public int vertexSizeInTessellator() {
@@ -53,9 +54,6 @@ public class RenderUtilVanilla implements RenderUtil {
     public int vertexSizeInPolygonBuffer() {
         // pos + uv + color + brightness;
         return 3 + 2 + 1 + 1;
-    }
-
-    private RenderUtilVanilla() {
     }
 
     @Override
@@ -96,20 +94,5 @@ public class RenderUtilVanilla implements RenderUtil {
         }
         attributes.addAttribute("COLOR", 4, 1, GL_UNSIGNED_BYTE);
         attributes.addAttribute("BRIGHTNESS", 2, 2, GL_SHORT);
-    }
-
-    public void polygonize(int[] tessBuffer, int tessIndex, int[] polygonBuffer, int polygonIndex, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_XPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessIndex]) + offsetX);
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_YPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessIndex + 1]) + offsetY);
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_ZPOS] = Float.floatToRawIntBits(Float.intBitsToFloat(tessBuffer[tessIndex + 2]) + offsetZ);
-
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_U] = tessBuffer[tessIndex + 3];
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_V] = tessBuffer[tessIndex + 4];
-
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_C] = flags.hasColor ? tessBuffer[tessIndex + 5] : DEFAULT_COLOR;
-
-        // TODO normals?
-
-        polygonBuffer[polygonIndex + POLYGON_OFFSET_B] = flags.hasBrightness ? tessBuffer[tessIndex + 7] : DEFAULT_BRIGHTNESS;
     }
 }

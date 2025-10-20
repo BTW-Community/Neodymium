@@ -1,15 +1,17 @@
 package makamys.neodymium.renderer;
+
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
 import makamys.neodymium.ducks.NeodymiumWorldRenderer;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.renderer.attribs.AttributeSet;
-import net.minecraft.src.*;
 import makamys.neodymium.util.*;
 import makamys.neodymium.util.Util;
+import net.minecraft.src.*;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.*;
 import org.lwjgl.util.vector.Matrix4f;
 import org.lwjgl.util.vector.Vector4f;
 
@@ -22,7 +24,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static makamys.neodymium.Constants.VERSION;
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL14.glMultiDrawArrays;
-import net.minecraft.src.Minecraft;
 import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.glBindBuffer;
 import static org.lwjgl.opengl.GL20.*;
@@ -255,12 +256,12 @@ public class NeoRenderer {
             return true;
         if ((Config.maxMeshesPerFrame == -1 || renderedMeshesRender < Config.maxMeshesPerFrame)) {
             if ((!isFogEnabled() && !Config.fogOcclusionWithoutFog)
-                || Config.fogOcclusion == !Config.fogOcclusion
-                || mesh.distSq(
+                    || Config.fogOcclusion == !Config.fogOcclusion
+                    || mesh.distSq(
                     eyePosX / 16.0,
                     mesh.y + 0.5,
                     eyePosZ / 16.0)
-                   < Math.pow((fogStartEnd.get(1)) / 16.0 + 1.0, 2)) {
+                    < Math.pow((fogStartEnd.get(1)) / 16.0 + 1.0, 2)) {
                 return true;
             }
         }
@@ -398,7 +399,7 @@ public class NeoRenderer {
         }
 
         if (isWireframeEnabled()) {
-            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+            GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
         }
 
         int u_renderOffset = -1;
@@ -414,37 +415,37 @@ public class NeoRenderer {
             glBindVertexArray(mem.VAO);
             int oldLimit = mem.piFirst.limit();
 
-        int order = pass == 0 ? 1 : -1;
-        for (int regionI = order == 1 ? 0 : loadedRegionsList.size() - 1; regionI >= 0 && regionI < loadedRegionsList.size(); regionI += order) {
+            int order = pass == 0 ? 1 : -1;
+            for (int regionI = order == 1 ? 0 : loadedRegionsList.size() - 1; regionI >= 0 && regionI < loadedRegionsList.size(); regionI += order) {
                 NeoRegion.RenderData region = loadedRegionsList.get(regionI).getRenderData(mem);
                 rendered += region.batchLimit - region.batchFirst;
                 Util.setPositionAndLimit(mem.piFirst, region.batchFirst, region.batchLimit);
                 Util.setPositionAndLimit(mem.piCount, region.batchFirst, region.batchLimit);
 
-            if (Compat.isOptiFineShadersEnabled()) {
-                glMatrixMode(GL_MODELVIEW);
+                if (Compat.isOptiFineShadersEnabled()) {
+                    GL11.glMatrixMode(GL_MODELVIEW);
 
-                var offsetX = (float) (region.originX - eyePosX);
-                var offsetY = (float) ((region.originY - eyePosY) + 0.12);
-                var offsetZ = (float) (region.originZ - eyePosZ);
+                    var offsetX = (float) (region.originX - eyePosX);
+                    var offsetY = (float) ((region.originY - eyePosY) + 0.12);
+                    var offsetZ = (float) (region.originZ - eyePosZ);
 
-                glPushMatrix();
-                glTranslatef(offsetX, offsetY, offsetZ);
-            } else {
-                glUniform3f(u_renderOffset, (float) (region.originX - eyePosX), (float) (region.originY - eyePosY), (float) (region.originZ - eyePosZ));
-            }
+                    GL11.glPushMatrix();
+                    GL11.glTranslatef(offsetX, offsetY, offsetZ);
+                } else {
+                    glUniform3f(u_renderOffset, (float) (region.originX - eyePosX), (float) (region.originY - eyePosY), (float) (region.originZ - eyePosZ));
+                }
 
                 glMultiDrawArrays(mem.drawMode, mem.piFirst, mem.piCount);
 
-            if (Compat.isOptiFineShadersEnabled())
-                glPopMatrix();
-        }
+                if (Compat.isOptiFineShadersEnabled())
+                    GL11.glPopMatrix();
+            }
             Util.setPositionAndLimit(mem.piFirst, 0, oldLimit);
             Util.setPositionAndLimit(mem.piCount, 0, oldLimit);
         }
 
         if (isWireframeEnabled()) {
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+            GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
         }
 
         if (!Compat.isOptiFineShadersEnabled()) {
@@ -456,34 +457,34 @@ public class NeoRenderer {
         er.disableLightmap(alpha);
         return rendered;
     }
-    
+
     private void updateGLValues() {
         glGetFloat(GL_MODELVIEW_MATRIX, modelView);
-        
+
         glGetFloat(GL_PROJECTION_MATRIX, projBuf);
-        
+
         glGetInteger(GL_VIEWPORT, viewportBuf);
-        
+
         projMatrix.load(projBuf);
         projBuf.flip();
         projMatrix.invert();
         //projMatrix.store(projInvBuf);
         //projInvBuf.flip();
-        
+
         modelViewMatrix.load(modelView);
         modelView.flip();
         modelViewMatrixInv.load(modelViewMatrix).invert();
-        
+
         fogColorBuf.limit(16);
         glGetFloat(GL_FOG_COLOR, fogColorBuf);
         fogColorBuf.limit(4);
-        
+
         fogStartEnd.put(glGetFloat(GL_FOG_START));
         fogStartEnd.put(glGetFloat(GL_FOG_END));
-        
+
         fogStartEnd.flip();
-        
-        fogEnabled = glIsEnabled(GL_FOG) && !OFUtil.isFogOff();
+
+        fogEnabled = GL11.glIsEnabled(GL11.GL_FOG) && !OFUtil.isFogOff();
     }
 
     private void updateUniforms(double alpha, int pass) {
@@ -791,13 +792,13 @@ public class NeoRenderer {
         List<String> text = new ArrayList<>();
         text.add(
                 (!rendererActive ? EnumChatFormatting.RED + "(OFF) " : "")
-                + (statusCommand ? EnumChatFormatting.LIGHT_PURPLE : "")
-                + "Neodymium " + VERSION
+                        + (statusCommand ? EnumChatFormatting.LIGHT_PURPLE : "")
+                        + "Neodymium " + VERSION
         );
         text.addAll(Arrays.asList(
                 "Meshes: " + ChunkMesh.instances.get() + " (" + ChunkMesh.usedRAM.get() / 1024 / 1024 + "MB)",
                 "Rendered: " + renderedMeshesRender + " (" + renderedPolygonsRender / 1000 + "KQ)"
-                                 ));
+        ));
         if (Compat.isOptiFineShadersEnabled()) {
             text.add("Shadow Rendered: " + renderedMeshesShadow + " (" + renderedPolygonsShadow / 1000 + "KQ)");
         }
