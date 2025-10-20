@@ -1,7 +1,5 @@
 package makamys.neodymium.renderer.compat;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.MeshQuad;
 import makamys.neodymium.renderer.attribs.AttributeSet;
@@ -13,8 +11,6 @@ import static makamys.neodymium.renderer.MeshQuad.DEFAULT_BRIGHTNESS;
 import static makamys.neodymium.renderer.MeshQuad.DEFAULT_COLOR;
 import org.lwjgl.opengl.ARBVertexShader;
 
-import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_BRIGHTNESS;
-import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_COLOR;
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL11.GL_FLOAT;
 import static org.lwjgl.opengl.GL11.GL_SHORT;
@@ -23,11 +19,14 @@ import static org.lwjgl.opengl.GL11.GL_UNSIGNED_INT;
 import static org.lwjgl.opengl.GL13.*;
 import static org.lwjgl.opengl.GL20.*;
 
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
+
 public class RenderUtilShaders implements RenderUtil {
     public static final RenderUtilShaders INSTANCE = new RenderUtilShaders();
 
     public static final int POLYGON_OFFSET_U = 3;
+
+    private RenderUtilShaders() {
+    }
 
     @Override
     public void readMeshQuad(MeshQuad meshQuad, int[] rawBuffer, int tessellatorVertexSize, int offset, float offsetX, float offsetY, float offsetZ, int drawMode, ChunkMesh.Flags flags) {

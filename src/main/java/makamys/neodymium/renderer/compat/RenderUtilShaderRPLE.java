@@ -1,7 +1,5 @@
 package makamys.neodymium.renderer.compat;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.MeshQuad;
 import makamys.neodymium.renderer.attribs.AttributeSet;
@@ -15,9 +13,11 @@ import static org.lwjgl.opengl.GL11.GL_SHORT;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_INT;
 
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class RenderUtilShaderRPLE implements RenderUtil {
     public static final RenderUtilShaderRPLE INSTANCE = new RenderUtilShaderRPLE();
+
+    private RenderUtilShaderRPLE() {
+    }
 
     @Override
     public void readMeshQuad(MeshQuad meshQuad, int[] rawBuffer, int tessellatorVertexSize, int offset, float offsetX, float offsetY, float offsetZ, int drawMode, ChunkMesh.Flags flags) {
@@ -136,6 +136,26 @@ public class RenderUtilShaderRPLE implements RenderUtil {
 
             assert out.position() % expectedStride == 0;
         }
+    }
+
+    @Override
+    public void polygonize(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, ChunkMesh.Flags flags) {
+
+    }
+
+    @Override
+    public void writeMeshPolygonToBuffer(int[] meshPolygonBuffer, int polygonOffset, BufferWriter out, int expectedStride, int verticesPerPolygon) {
+
+    }
+
+    @Override
+    public int vertexSizeInTessellator() {
+        return 0;
+    }
+
+    @Override
+    public int vertexSizeInPolygonBuffer() {
+        return 0;
     }
 
     @Override
