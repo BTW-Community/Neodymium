@@ -51,7 +51,7 @@ public class Compat {
                 if (s.equals("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump")) {
                     found = true;
                     break;
-        }
+                }
         	}
             if (!found) {
                 //FabricGuiEntry.displayCriticalError(new RuntimeException("Neodymium requires the JVM argument -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump to be set. Please add it to your JVM arguments."), true);
@@ -64,14 +64,13 @@ public class Compat {
         if (Loader.isModLoaded("falsetweaks")) {
             IS_FALSE_TWEAKS_PRESENT = true;
         }*/
-        }
         
         IS_HODGEPODGE_SPEEDUP_ANIMATIONS_ENABLED = checkIfHodgepodgeSpeedupAnimationsIsEnabled();
     }
 
     private static boolean checkIfHodgepodgeSpeedupAnimationsIsEnabled() {
         boolean result = false;
-        if (Loader.isModLoaded("hodgepodge")) {
+        /*if (Loader.isModLoaded("hodgepodge")) {
             try {
                 Class<?> CommonCls = Class.forName("com.mitchej123.hodgepodge.Common");
                 Object config = CommonCls.getField("config").get(null);
@@ -85,7 +84,7 @@ public class Compat {
         } else {
             LOGGER.debug("Hodgepodge is missing, treating speedupAnimations as false");
         }
-        LOGGER.debug("Compat fix will " + (result ? "" : "not") + " be enabled");
+        LOGGER.debug("Compat fix will " + (result ? "" : "not") + " be enabled");*/
         return result;
     }
 
