@@ -8,7 +8,7 @@ import static makamys.neodymium.renderer.compat.RenderUtil.QUAD_OFFSET_XPOS;
 import static makamys.neodymium.renderer.compat.RenderUtil.QUAD_OFFSET_YPOS;
 import static makamys.neodymium.renderer.compat.RenderUtil.QUAD_OFFSET_ZPOS;
 
-public final class MeshQuad {
+public final class MeshPolygon {
     public final static int DEFAULT_BRIGHTNESS = Util.createBrightness(15, 15);
     public final static int DEFAULT_COLOR = 0xFFFFFFFF;
 
@@ -54,7 +54,7 @@ public final class MeshQuad {
         vectors.B.set(X2 - X1, Y2 - Y1, Z2 - Z1);
         Vector3f.cross(vectors.A, vectors.B, vectors.C);
 
-        quadBuffer[quadOffset + stride * 4] = QuadNormal.fromVector(vectors.C).ordinal();
+        quadBuffer[quadOffset + stride * 4] = PolygonNormal.fromVector(vectors.C).ordinal();
 
         return false;
     }

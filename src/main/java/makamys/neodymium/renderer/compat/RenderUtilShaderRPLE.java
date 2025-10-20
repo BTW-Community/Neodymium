@@ -5,12 +5,9 @@ import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.BufferWriter;
 import net.minecraft.src.OpenGlHelper;
 import org.lwjgl.opengl.ARBVertexShader;
-import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL13;
-import org.lwjgl.opengl.GL20;
 
-import static makamys.neodymium.renderer.MeshQuad.DEFAULT_BRIGHTNESS;
-import static makamys.neodymium.renderer.MeshQuad.DEFAULT_COLOR;
+import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_BRIGHTNESS;
+import static makamys.neodymium.renderer.MeshPolygon.DEFAULT_COLOR;
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL13.*;
 import static org.lwjgl.opengl.GL20.*;

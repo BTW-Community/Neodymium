@@ -38,17 +38,17 @@ public class ChunkMesh extends Mesh {
     
     public static final ThreadLocal<QuadMeshBuffer> quadBuf = ThreadLocal.withInitial(QuadMeshBuffer::new);
 
-    private static final QuadNormal[] NORMAL_ORDER = new QuadNormal[] {QuadNormal.NONE, QuadNormal.POSITIVE_Y, QuadNormal.POSITIVE_X, QuadNormal.POSITIVE_Z, QuadNormal.NEGATIVE_X, QuadNormal.NEGATIVE_Z, QuadNormal.NEGATIVE_Y};
+    private static final PolygonNormal[] NORMAL_ORDER = new PolygonNormal[] {PolygonNormal.NONE, PolygonNormal.POSITIVE_Y, PolygonNormal.POSITIVE_X, PolygonNormal.POSITIVE_Z, PolygonNormal.NEGATIVE_X, PolygonNormal.NEGATIVE_Z, PolygonNormal.NEGATIVE_Y};
     private static final int[] QUAD_NORMAL_TO_NORMAL_ORDER;
     private static final int[] NORMAL_ORDER_TO_QUAD_NORMAL;
 
     private static final Flags FLAGS = new Flags(true, true, true, false);
     
     static {
-        QUAD_NORMAL_TO_NORMAL_ORDER = new int[QuadNormal.values().length];
-        NORMAL_ORDER_TO_QUAD_NORMAL = new int[QuadNormal.values().length];
-        for(int i = 0; i < QuadNormal.values().length; i++) {
-            int idx = Arrays.asList(NORMAL_ORDER).indexOf(QuadNormal.values()[i]);
+        QUAD_NORMAL_TO_NORMAL_ORDER = new int[PolygonNormal.values().length];
+        NORMAL_ORDER_TO_QUAD_NORMAL = new int[PolygonNormal.values().length];
+        for(int i = 0; i < PolygonNormal.values().length; i++) {
+            int idx = Arrays.asList(NORMAL_ORDER).indexOf(PolygonNormal.values()[i]);
             if(idx == -1) {
                 idx = 0;
             }
@@ -110,7 +110,7 @@ public class ChunkMesh extends Mesh {
         var buf = quadBuf.get();
         buf.ensureCapacity(quadCount * quadSize);
         for(int quadI = 0; quadI < quadCount; quadI++) {
-            boolean deleted = MeshQuad.processQuad(t.rawBuffer, quadI * verticesPerPrimitive * tessellatorVertexSize, buf.data, buf.size, NeoRegion.toRelativeOffset(-t.xOffset), NeoRegion.toRelativeOffset(-t.yOffset), NeoRegion.toRelativeOffset(-t.zOffset), t.drawMode, FLAGS);
+            boolean deleted = MeshPolygon.processQuad(t.rawBuffer, quadI * verticesPerPrimitive * tessellatorVertexSize, buf.data, buf.size, NeoRegion.toRelativeOffset(-t.xOffset), NeoRegion.toRelativeOffset(-t.yOffset), NeoRegion.toRelativeOffset(-t.zOffset), t.drawMode, FLAGS);
             if (!deleted) {
                 buf.size += quadSize;
             }
@@ -247,7 +247,7 @@ public class ChunkMesh extends Mesh {
         for(int i = 0; i < NORMAL_ORDER.length + 1; i++) {
             if(i < subMeshStart.length && subMeshStart[i] == -1) continue;
             
-            QuadNormal normal = i < NORMAL_ORDER.length ? NORMAL_ORDER[i] : null;
+            PolygonNormal normal = i < NORMAL_ORDER.length ? NORMAL_ORDER[i] : null;
             boolean isVisible = normal != null && isNormalVisible(normal, cameraXDiv, cameraYDiv, cameraZDiv, pass);
             
             if(isVisible && startIndex == -1) {
@@ -266,7 +266,7 @@ public class ChunkMesh extends Mesh {
         return renderedMeshes;
     }
     
-    private boolean isNormalVisible(QuadNormal normal, int interpXDiv, int interpYDiv, int interpZDiv, int pass) {
+    private boolean isNormalVisible(PolygonNormal normal, int interpXDiv, int interpYDiv, int interpZDiv, int pass) {
         switch(normal) {
         case POSITIVE_X:
             return interpXDiv >= ((x + 0));

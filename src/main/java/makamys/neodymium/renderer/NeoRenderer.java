@@ -7,13 +7,10 @@ import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import net.minecraft.src.*;
 
-import makamys.neodymium.mixin.NetClientHandlerAccessor;
-import makamys.neodymium.mixin.PlayerControllerMPAccessor;
 import makamys.neodymium.util.*;
 import makamys.neodymium.util.Util;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
-import org.lwjgl.opengl.*;
 import org.lwjgl.util.vector.Matrix4f;
 import org.lwjgl.util.vector.Vector4f;
 
@@ -30,7 +27,6 @@ import net.minecraft.src.Minecraft;
 import static org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER;
 import static org.lwjgl.opengl.GL15.glBindBuffer;
 import static org.lwjgl.opengl.GL20.*;
-import net.minecraft.src.*;
 import static org.lwjgl.opengl.GL30.glBindVertexArray;
 
 /**
@@ -542,7 +538,7 @@ public class NeoRenderer {
     }
 
     /**
-     * @implSpec The attributes here need to be kept in sync with {@link RenderUtil#writeMeshQuadToBuffer(MeshQuad, BufferWriter, int)}
+     * @implSpec The attributes here need to be kept in sync with {@link RenderUtil#writeMeshQuadToBuffer(MeshPolygon, BufferWriter, int)}
      */
     public boolean init() {
         Compat.updateOptiFineShadersState();

@@ -18,7 +18,7 @@ public abstract class Mesh {
 	public long offset = -1;
 	public int pass;
 	int x, y, z;
-	public QuadNormal normal = QuadNormal.NONE;
+	public PolygonNormal normal = PolygonNormal.NONE;
     public NeoRegion containingRegion;
 	
 	public double distSq(double x2, double y2, double z2) {
