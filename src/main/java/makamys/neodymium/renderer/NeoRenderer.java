@@ -1,8 +1,5 @@
 package makamys.neodymium.renderer;
 
-import com.falsepattern.falsetweaks.api.triangulator.VertexAPI;
-import com.falsepattern.rple.api.client.RPLELightMapUtil;
-import com.falsepattern.rple.api.client.RPLEShaderConstants;
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
@@ -301,7 +298,7 @@ public class NeoRenderer {
         glBindVertexArray(VAO);
 
         if (isWireframeEnabled()) {
-            GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
+            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         }
 
         int u_renderOffset = -1;
@@ -320,14 +317,14 @@ public class NeoRenderer {
             Util.setPositionAndLimit(piCount[pass], region.batchFirst[pass], region.batchLimit[pass]);
 
             if (Compat.isShaders()) {
-                GL11.glMatrixMode(GL_MODELVIEW);
+                glMatrixMode(GL_MODELVIEW);
 
                 var offsetX = (float) (region.originX - eyePosX);
                 var offsetY = (float) ((region.originY - eyePosY) + 0.12);
                 var offsetZ = (float) (region.originZ - eyePosZ);
 
-                GL11.glPushMatrix();
-                GL11.glTranslatef(offsetX, offsetY, offsetZ);
+                glPushMatrix();
+                glTranslatef(offsetX, offsetY, offsetZ);
             } else {
                 glUniform3f(u_renderOffset, (float) (region.originX - eyePosX), (float) (region.originY - eyePosY), (float) (region.originZ - eyePosZ));
             }
@@ -335,13 +332,13 @@ public class NeoRenderer {
             glMultiDrawArrays(GL_QUADS, piFirst[pass], piCount[pass]);
 
             if (Compat.isShaders())
-                GL11.glPopMatrix();
+                glPopMatrix();
         }
         Util.setPositionAndLimit(piFirst[pass], 0, oldLimit);
         Util.setPositionAndLimit(piCount[pass], 0, oldLimit);
 
         if (isWireframeEnabled()) {
-            GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
+            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         }
 
         if (!Compat.isShaders()) {
@@ -378,7 +375,7 @@ public class NeoRenderer {
         
         fogStartEnd.flip();
         
-        fogEnabled = GL11.glIsEnabled(GL11.GL_FOG) && !OFUtil.isFogOff();
+        fogEnabled = glIsEnabled(GL_FOG) && !OFUtil.isFogOff();
     }
 
     private void updateUniforms(double alpha, int pass) {
@@ -491,9 +488,9 @@ public class NeoRenderer {
         // tangent    4 floats 16 bytes offset 48
         // midtexture 2 floats  8 bytes offset 64
         if (Compat.isShaders()) {
-            int stride;
+            int stride = 0;
             if (Compat.FalseTweaks()) {
-                stride = VertexAPI.recomputeVertexInfo(18, 4);
+                //stride = VertexAPI.recomputeVertexInfo(18, 4);
             } else {
                 stride = 72;
             }
@@ -502,45 +499,46 @@ public class NeoRenderer {
             var tangentAttrib = 12;
 
             // position   3 floats 12 bytes offset 0
-            GL11.glVertexPointer(3, GL11.GL_FLOAT, stride, 0);
-            GL11.glEnableClientState(GL11.GL_VERTEX_ARRAY);
+            glVertexPointer(3, GL_FLOAT, stride, 0);
+            glEnableClientState(GL_VERTEX_ARRAY);
 
             // texture    2 floats  8 bytes offset 12
-            GL11.glTexCoordPointer(2, GL11.GL_FLOAT, stride, 12);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_FLOAT, stride, 12);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
             // color      4 bytes   4 bytes offset 20
-            GL11.glColorPointer(4, GL11.GL_UNSIGNED_BYTE, stride, 20);
-            GL11.glEnableClientState(GL11.GL_COLOR_ARRAY);
+            glColorPointer(4, GL_UNSIGNED_BYTE, stride, 20);
+            glEnableClientState(GL_COLOR_ARRAY);
 
             // brightness 2 shorts  4 bytes offset 24
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.lightmapTexUnit);
-            GL11.glTexCoordPointer(2, GL11.GL_SHORT, stride, 24);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_SHORT, stride, 24);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
 
             // entitydata 3 shorts  6 bytes offset 28
-            GL20.glVertexAttribPointer(entityAttrib, 3, GL11.GL_SHORT, false, stride, 28);
-            GL20.glEnableVertexAttribArray(entityAttrib);
+            glVertexAttribPointer(entityAttrib, 3, GL_SHORT, false, stride, 28);
+            glEnableVertexAttribArray(entityAttrib);
 
             // normal     3 floats 12 bytes offset 36
-            GL11.glNormalPointer(GL11.GL_FLOAT, stride, 36);
-            GL11.glEnableClientState(GL11.GL_NORMAL_ARRAY);
+            glNormalPointer(GL_FLOAT, stride, 36);
+            glEnableClientState(GL_NORMAL_ARRAY);
 
             // tangent    4 floats 16 bytes offset 48
-            GL20.glVertexAttribPointer(tangentAttrib, 4, GL11.GL_FLOAT, false, stride, 48);
-            GL20.glEnableVertexAttribArray(tangentAttrib);
+            glVertexAttribPointer(tangentAttrib, 4, GL_FLOAT, false, stride, 48);
+            glEnableVertexAttribArray(tangentAttrib);
 
             // midtexture 2 floats  8 bytes offset 64
             GL13.glClientActiveTexture(GL13.GL_TEXTURE3);
-            GL11.glTexCoordPointer(2, GL11.GL_FLOAT, stride, 64);
-            GL11.glEnableClientState(GL11.GL_TEXTURE_COORD_ARRAY);
+            glTexCoordPointer(2, GL_FLOAT, stride, 64);
+            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
             OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
 
-            ARBVertexShader.glVertexAttribPointerARB(midTexCoordAttrib, 2, GL11.GL_FLOAT, false, stride, 64);
+            ARBVertexShader.glVertexAttribPointerARB(midTexCoordAttrib, 2, GL_FLOAT, false, stride, 64);
             ARBVertexShader.glEnableVertexAttribArrayARB(midTexCoordAttrib);
 
             if (Compat.RPLE()) {
+                /*
                 RPLELightMapUtil.enableVertexPointersVBO();
                 ARBVertexShader.glVertexAttribPointerARB(RPLEShaderConstants.edgeTexCoordAttrib,
                                                          2,
@@ -549,6 +547,7 @@ public class NeoRenderer {
                                                          stride,
                                                          80);
                 ARBVertexShader.glEnableVertexAttribArrayARB(RPLEShaderConstants.edgeTexCoordAttrib);
+                */
             }
         } else {
             attributes.enable();
