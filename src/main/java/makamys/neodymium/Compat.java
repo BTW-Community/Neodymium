@@ -69,6 +69,7 @@ public class Compat {
 
         if (Loader.isModLoaded("falsetweaks")) {
             IS_FALSE_TWEAKS_PRESENT = true;
+            disableTriangulator();
         }*/
 
         /*try {
@@ -177,7 +178,7 @@ public class Compat {
     public static void updateOptiFineShadersState() {
         isShadersEnabled = false;
         if (!IS_SHADERS_MOD_PRESENT)
-                    return;
+            return;
 
         /*if (Shaders.getShaderPackName() != null) {
             isShadersEnabled = true;
@@ -264,7 +265,7 @@ public class Compat {
             /*if (ThreadedChunkUpdates.isEnabled()) {
                 return ThreadedChunkUpdates.getThreadTessellator();
             } else {*/
-                return Tessellator.instance;
+            return Tessellator.instance;
             //}
         }
     }
