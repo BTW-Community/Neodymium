@@ -342,7 +342,6 @@ public class NeoRenderer {
 
         if (!Compat.isShaders()) {
             glUseProgram(0);
-            return rendered;
         }
 
         glBindVertexArray(0);
