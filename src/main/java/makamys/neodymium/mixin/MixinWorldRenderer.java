@@ -235,8 +235,8 @@ public abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
 
     @Redirect(method = "updateRenderer",
               at = @At(value = "INVOKE",
-                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
-              remap = false,
+                       target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V",
+                       remap = false),
               require = 1)
     private void noNewList(int list, int mode) {
         if (!Neodymium.isActive() || Compat.keepRenderListLogic()) {
@@ -311,8 +311,8 @@ public abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
 
     @Redirect(method = "updateRenderer",
               at = @At(value = "INVOKE",
-                       target = "Lorg/lwjgl/opengl/GL11;glEndList()V"),
-              remap = false,
+                       target = "Lorg/lwjgl/opengl/GL11;glEndList()V",
+                       remap = false),
               require = 1)
     private void noEndList() {
         if (!Neodymium.isActive() || Compat.keepRenderListLogic())

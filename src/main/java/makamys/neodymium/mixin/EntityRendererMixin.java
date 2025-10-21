@@ -28,15 +28,15 @@ public class EntityRendererMixin {
     }
 
     @Redirect(method = "renderWorld",
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glColorMask(ZZZZ)V", ordinal = 0),
-            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1)))
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glColorMask(ZZZZ)V", ordinal = 0, remap = false),
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1, remap = false)))
     private void glColorMaskMixin(boolean red, boolean green, boolean blue, boolean alpha) {
         GL11.glEnable(GL11.GL_BLEND);
     }
 
     @Redirect(method = "renderWorld",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/src/RenderGlobal;sortAndRender(Lnet/minecraft/src/EntityLivingBase;ID)I", ordinal = 0),
-            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1)))
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1, remap = false)))
     private int glColorMaskMixin(RenderGlobal renderGlobal, EntityLivingBase par1EntityLiving, int par2, double par3) {
 
         glBlendFunc(770, 771, 1, 0);
@@ -44,15 +44,15 @@ public class EntityRendererMixin {
     }
 
     @Inject(method = "renderWorld",
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glColorMask(ZZZZ)V", ordinal = 3),
-            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1)))
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glColorMask(ZZZZ)V", ordinal = 3, remap = false),
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1, remap = false)))
     private void glColorMaskMixin2(float par1, long par2, CallbackInfo ci) {
         this.mc.renderGlobal.sortAndRender(this.mc.renderViewEntity, 1, par1);
     }
 
     @Inject(method = "renderWorld",
-            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glShadeModel(I)V", ordinal = 1),
-            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1)))
+            at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glShadeModel(I)V", ordinal = 1, remap = false),
+            slice = @Slice(from = @At(value = "INVOKE", target = "Lcom/prupe/mcpatcher/renderpass/RenderPass;setAmbientOcclusion(Z)Z", ordinal = 1, remap = false)))
     private void glShadeModelMixin(float par1, long par2, CallbackInfo ci) {
         GL11.glDisable(GL11.GL_BLEND);
     }
