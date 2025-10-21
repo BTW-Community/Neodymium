@@ -126,10 +126,10 @@ public class NeoRegion {
         public int batchFirst;
         
         public void sort(double eyePosX, double eyePosY, double eyePosZ, boolean pass0, boolean pass1) {
-            if(pass0) {
+            if (pass0) {
                 sentMeshes.sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(false));
             }
-            if(pass1) {
+            if (pass1) {
                 sentMeshes.sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(true));
             }
         }

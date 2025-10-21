@@ -79,7 +79,6 @@ public class NeoRenderer {
 
     private int renderedMeshesRender, renderedPolygonsRender;
     private int renderedMeshesShadow, renderedPolygonsShadow;
-    private int frameCount;
 
     public NeoRenderer(World world) {
         this.world = world;
@@ -122,7 +121,7 @@ public class NeoRenderer {
                 updateEyePos(alpha);
 
                 if (!isShadowPass)
-                    sortMeshes(frameCount % 100 == 0, frameCount % Config.sortFrequency == 0);
+                    sortMeshes(frameCounter % 100 == 0, frameCounter % Config.sortFrequency == 0);
 
                 initIndexBuffers(isShadowPass);
             }
