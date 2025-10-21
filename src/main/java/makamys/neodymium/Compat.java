@@ -1,19 +1,15 @@
 package makamys.neodymium;
 
 import makamys.neodymium.mixin.PlayerUsageSnooperAccessor;
-import com.falsepattern.falsetweaks.api.dynlights.FTDynamicLights;
 
 import java.util.Map;
 
-import com.falsepattern.falsetweaks.modules.dynlights.base.DynamicLights;
-import com.falsepattern.rple.internal.client.dynlights.ColorDynamicLights;
 import net.fabricmc.loader.impl.gui.FabricGuiEntry;
 import makamys.neodymium.config.Config;
 import makamys.neodymium.util.virtualjar.IVirtualJar;
 import net.fabricmc.loader.launch.common.FabricLauncherBase;
 import makamys.neodymium.util.virtualjar.VirtualJar;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.entity.Entity;
 //import shadersmod.client.Shaders;
 import net.minecraft.src.GameSettings;
 
@@ -286,21 +282,25 @@ public class Compat {
         }
 
         public static boolean isDynamicLights() {
-            return FTDynamicLights.isDynamicLights();
+            //return FTDynamicLights.isDynamicLights();
+            return false;
         }
 
         public static boolean isDynamicLightsCircular() {
-            return FTDynamicLights.isCircular();
+            //return FTDynamicLights.isCircular();
+            return false;
         }
 
         public static int getLightLevel(Entity entity) {
-            return DynamicLights.INSTANCE.getLightLevel(entity);
+            //return DynamicLights.INSTANCE.getLightLevel(entity);
+            return 0;
         }
     }
 
     public static class RPLECompat {
         public static short getLightLevel(Entity entity) {
-            return ColorDynamicLights.INSTANCE.getLightLevel(entity);
+            //return ColorDynamicLights.INSTANCE.getLightLevel(entity);
+            return 0;
         }
     }
 

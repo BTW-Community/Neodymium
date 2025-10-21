@@ -1,5 +1,4 @@
 package makamys.neodymium.renderer.compat;
-import com.falsepattern.rple.internal.client.render.ShaderConstants;
 import net.minecraft.src.OpenGlHelper;
 import makamys.neodymium.renderer.ChunkMesh;
 import makamys.neodymium.renderer.attribs.AttributeSet;

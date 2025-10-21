@@ -1,7 +1,5 @@
 package makamys.neodymium.renderer;
 
-import com.falsepattern.rple.api.common.ServerColorHelper;
-import com.falsepattern.rple.internal.client.dynlights.ColorDynamicLights;
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
@@ -516,10 +514,10 @@ public class NeoRenderer {
             int u_playerHandLight = glGetUniformLocation(shaderProgram, "playerHandLight");
             if (Compat.isRPLEModPresent()) {
                 short light = Compat.RPLECompat.getLightLevel(Minecraft.getMinecraft().renderViewEntity);
-                float r = ServerColorHelper.red(light) / 16.0f;
+                /*float r = ServerColorHelper.red(light) / 16.0f;
                 float g = ServerColorHelper.green(light) / 16.0f;
                 float b = ServerColorHelper.blue(light) / 16.0f;
-                glUniform3f(u_playerHandLight, r, g, b);
+                glUniform3f(u_playerHandLight, r, g, b);*/
             } else {
                 int playerLight = Compat.FalseTweaksCompat.getLightLevel(Minecraft.getMinecraft().renderViewEntity);
                 glUniform1f(u_playerHandLight, playerLight / 16.0f);

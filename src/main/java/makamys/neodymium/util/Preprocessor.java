@@ -1,6 +1,5 @@
 package makamys.neodymium.util;
 
-import lombok.val;
 
 import java.util.Map;
 import java.util.Set;
@@ -11,9 +10,9 @@ public class Preprocessor {
     public static String preprocess(String text, Map<String, String> defines) {
         String[] lines = text.replaceAll("\\r\\n", "\n").split("\\n");
         
-        val ifElseBlockStatus = new Stack<IfElseBlockStatus>();
+        var ifElseBlockStatus = new Stack<IfElseBlockStatus>();
         ifElseBlockStatus.push(IfElseBlockStatus.NONE);
-        val ifElseConditionMet = new Stack<Boolean>();
+        var ifElseConditionMet = new Stack<Boolean>();
         
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
@@ -30,8 +29,8 @@ public class Preprocessor {
                 if (ifElseBlockStatus.peek() == IfElseBlockStatus.NONE) {
                     throw new IllegalStateException("#else encountered outside of an ifdef block!");
                 }
-                val curr = !ifElseConditionMet.pop();
-                val prev = ifElseConditionMet.isEmpty() || ifElseConditionMet.peek();
+                var curr = !ifElseConditionMet.pop();
+                var prev = ifElseConditionMet.isEmpty() || ifElseConditionMet.peek();
                 ifElseConditionMet.push(prev && curr);
                 ifElseBlockStatus.pop();
                 ifElseBlockStatus.push(IfElseBlockStatus.ELSE);
