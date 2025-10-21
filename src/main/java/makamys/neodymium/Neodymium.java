@@ -15,9 +15,7 @@ import makamys.neodymium.renderer.compat.RenderUtilVanilla;
 import makamys.neodymium.mixin.ServerConfigurationManagerAccessor;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.minecraft.src.EntityPlayer;
-import net.minecraft.src.World;
-import net.minecraft.src.Minecraft;
+import net.minecraft.src.*;
 import makamys.neodymium.Compat.Warning;
 import makamys.neodymium.command.NeodymiumCommand;
 import makamys.neodymium.config.Config;
@@ -99,6 +97,14 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     	    Pair<List<Warning>, List<Warning>> warnsAndCriticalWarns = showCompatStatus(false);
     	    List<Warning> warns = warnsAndCriticalWarns.getLeft();
     	    List<Warning> criticalWarns = warnsAndCriticalWarns.getRight();
+
+            for (Warning warning : warns) {
+                Minecraft.getMinecraft().thePlayer.sendChatToPlayer(ChatMessageComponent.createFromText(warning.text).setColor(EnumChatFormatting.RED));
+            }
+
+            for (Warning warning : criticalWarns) {
+                Minecraft.getMinecraft().thePlayer.sendChatToPlayer(ChatMessageComponent.createFromText(warning.text).setColor(EnumChatFormatting.RED));
+            }
     	    
     	    if(criticalWarns.isEmpty() || Config.ignoreIncompatibilities) {
                 updateRenderUtil();
@@ -124,7 +130,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 
         if(world == getRendererWorld()) {
             onPlayerWorldChanged(null);
-    }
+        }
     }
     
     /*@SubscribeEvent
@@ -232,7 +238,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
             World world = player != null ? player.worldObj : null;
             if(world != getRendererWorld()) {
                 onPlayerWorldChanged(world);
-    }
+            }
     
             if(isActive()) {
                 renderer.forceRenderFog = true;
