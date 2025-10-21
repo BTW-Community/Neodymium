@@ -23,8 +23,8 @@ public final class MeshPolygon {
 
     public static boolean processPolygon(int[] tessBuffer, int tessOffset, int[] polygonBuffer, int polygonOffset, float offsetX, float offsetY, float offsetZ, boolean triangulate, ChunkMesh.Flags flags) {
         var util = Neodymium.util;
-        val tessVertexSize = util.vertexSizeInTessellator();
-        val polygonVertexSize = util.vertexSizeInPolygonBuffer();
+        var tessVertexSize = util.vertexSizeInTessellator();
+        var polygonVertexSize = util.vertexSizeInPolygonBuffer();
         for (int i = 0; i < 3; i++) {
             util.polygonize(tessBuffer, tessOffset + i * tessVertexSize, polygonBuffer, polygonOffset + i * polygonVertexSize, offsetX, offsetY, offsetZ, flags);
         }
