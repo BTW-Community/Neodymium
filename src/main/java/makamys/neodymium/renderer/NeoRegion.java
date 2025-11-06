@@ -165,13 +165,31 @@ public class NeoRegion {
         public int batchLimit;
         public int batchFirst;
         
-        public void sort(double eyePosX, double eyePosY, double eyePosZ, boolean pass0, boolean pass1) {
+        // Incremental sorting state
+        private boolean needsSort = true;
+        private int lastSortFrame = -1;
+        
+        public void markDirty() {
+            needsSort = true;
+        }
+        
+        public boolean needsSort() {
+            return needsSort;
+        }
+        
+        public void sort(double eyePosX, double eyePosY, double eyePosZ, boolean pass0, boolean pass1, int currentFrame) {
             if (pass0) {
                 sentMeshes.sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(false));
             }
             if (pass1) {
                 sentMeshes.sort(Comparators.MESH_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ).setInverted(true));
             }
+            needsSort = false;
+            lastSortFrame = currentFrame;
+        }
+        
+        public int getLastSortFrame() {
+            return lastSortFrame;
         }
     }
 

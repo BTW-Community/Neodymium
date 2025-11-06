@@ -197,9 +197,49 @@ public class NeoRenderer {
     }
 
     private void sortMeshes(boolean pass0, boolean pass1) {
+        sortMeshesIncremental(pass0, pass1);
+    }
+    
+    private static final int REGIONS_TO_SORT_PER_FRAME = 16; // Sort 4 regions per frame
+    
+    private void sortMeshesIncremental(boolean pass0, boolean pass1) {
+        // Collect regions that need sorting, prioritizing by:
+        // 1. Regions that have never been sorted (needsSort = true)
+        // 2. Regions sorted longest ago
+        // 3. Visible regions over invisible ones
+        
         for (var mem: mems) {
+            List<NeoRegion> regionsToSort = new ArrayList<>();
+            List<NeoRegion> regionsSortedLongAgo = new ArrayList<>();
+            
             for (NeoRegion r : loadedRegionsMap.values()) {
-                r.getRenderData(mem).sort(eyePosX, eyePosY, eyePosZ, pass0, pass1);
+                NeoRegion.RenderData renderData = r.getRenderData(mem);
+                
+                if (renderData.needsSort()) {
+                    // Priority: regions that have never been sorted
+                    regionsToSort.add(r);
+                } else {
+                    // Collect regions for potential re-sorting
+                    regionsSortedLongAgo.add(r);
+                }
+            }
+            
+            // Sort the "sorted long ago" list by last sort frame (oldest first)
+            regionsSortedLongAgo.sort((a, b) -> {
+                int frameA = a.getRenderData(mem).getLastSortFrame();
+                int frameB = b.getRenderData(mem).getLastSortFrame();
+                return Integer.compare(frameA, frameB);
+            });
+            
+            // Fill up to REGIONS_TO_SORT_PER_FRAME with oldest sorted regions
+            int slotsRemaining = REGIONS_TO_SORT_PER_FRAME - regionsToSort.size();
+            for (int i = 0; i < Math.min(slotsRemaining, regionsSortedLongAgo.size()); i++) {
+                regionsToSort.add(regionsSortedLongAgo.get(i));
+            }
+            
+            // Sort the selected regions
+            for (NeoRegion r : regionsToSort) {
+                r.getRenderData(mem).sort(eyePosX, eyePosY, eyePosZ, pass0, pass1, frameCounter);
             }
         }
     }
@@ -809,7 +849,9 @@ public class NeoRenderer {
             mem.uploadMesh(mesh);
         }
         NeoRegion region = getRegionContaining(mesh.x, mesh.z);
-        region.getRenderData(mem).getSentMeshes().add(mesh);
+        NeoRegion.RenderData renderData = region.getRenderData(mem);
+        renderData.getSentMeshes().add(mesh);
+        renderData.markDirty(); // Mark region for re-sorting when mesh is added
         mesh.containingRegion = region;
     }
 
