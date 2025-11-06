@@ -20,6 +20,6 @@ public class ChunkTrackerMixin {
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void onInit(WorldServer world, int iChunkViewDistance, CallbackInfo ci) {
-        this.chunkViewDistance = 64;
+        this.chunkViewDistance = 32;
     }
 }

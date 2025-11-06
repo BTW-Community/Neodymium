@@ -20,6 +20,10 @@ public class NeoRegion {
 	
 	private int emptyTicks = 0;
 
+    // Frustum culling state
+    public boolean isInFrustum = true;
+    private int frustumCheckFrame = -1;
+
 	public RenderData getRenderData(GPUMemoryManager manager) {
 		int index = manager.managerIndex;
 		while (renderData.size() <= index) {
@@ -93,6 +97,42 @@ public class NeoRegion {
 	
 	public double distSq(double x, double y, double z) {
         return Util.distSq(regionX + 0.5, 0, regionZ + 0.5, x, y, z);
+    }
+
+    /**
+     * Test if this region's bounding box is visible in the frustum
+     * @param frustum The frustum helper to test against
+     * @param frameCounter Current frame counter for caching
+     * @param eyePosX Camera X position in world space
+     * @param eyePosY Camera Y position in world space
+     * @param eyePosZ Camera Z position in world space
+     * @return true if the region is at least partially visible
+     */
+    public boolean testFrustumVisibility(makamys.neodymium.util.FrustumHelper frustum, int frameCounter, double eyePosX, double eyePosY, double eyePosZ) {
+        // Cache frustum test result for current frame
+        if (frustumCheckFrame == frameCounter) {
+            return isInFrustum;
+        }
+        frustumCheckFrame = frameCounter;
+        
+        // Calculate region bounding box in world coordinates
+        double minX = regionX * SIZE * 16.0;
+        double minY = 0.0;
+        double minZ = regionZ * SIZE * 16.0;
+        double maxX = (regionX + 1) * SIZE * 16.0;
+        double maxY = 256.0; // Minecraft world height
+        double maxZ = (regionZ + 1) * SIZE * 16.0;
+        
+        // Transform to camera-relative coordinates (frustum is in view space)
+        minX -= eyePosX;
+        minY -= eyePosY;
+        minZ -= eyePosZ;
+        maxX -= eyePosX;
+        maxY -= eyePosY;
+        maxZ -= eyePosZ;
+        
+        isInFrustum = frustum.testAABB(minX, minY, minZ, maxX, maxY, maxZ);
+        return isInFrustum;
     }
 
     public static float toRelativeOffset(double d) {

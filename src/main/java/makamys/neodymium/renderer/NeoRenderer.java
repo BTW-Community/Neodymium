@@ -8,6 +8,7 @@ import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.*;
 import makamys.neodymium.util.Util;
+import makamys.neodymium.util.FrustumHelper;
 import net.minecraft.src.*;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
@@ -56,6 +57,8 @@ public class NeoRenderer {
     private List<GPUMemoryManager> mems = new ArrayList<>();
     private Map<Integer, List<GPUMemoryManager>> memMap = new HashMap<>();
     private AttributeSet attributes;
+    
+    private FrustumHelper frustumHelper = new FrustumHelper();
 
     private Map<ChunkCoordIntPair, NeoRegion> loadedRegionsMap = new HashMap<>();
     private List<NeoRegion> loadedRegionsList = new ArrayList<>();
@@ -215,7 +218,17 @@ public class NeoRenderer {
             mem.piCount.clear();
             int order = mem.pass == 0 ? 1 : -1;
             for (int regionI = order == 1 ? 0 : loadedRegionsList.size() - 1; regionI >= 0 && regionI < loadedRegionsList.size(); regionI += order) {
-                NeoRegion.RenderData region = loadedRegionsList.get(regionI).getRenderData(mem);
+                NeoRegion neoRegion = loadedRegionsList.get(regionI);
+                NeoRegion.RenderData region = neoRegion.getRenderData(mem);
+                
+                // Perform region-level frustum culling (skip if outside frustum)
+                if (!shadowPass && !neoRegion.testFrustumVisibility(frustumHelper, frameCounter, eyePosX, eyePosY, eyePosZ)) {
+                    // Set empty batch range for culled regions
+                    region.batchFirst = mem.piFirst.position();
+                    region.batchLimit = mem.piFirst.position();
+                    continue;
+                }
+                
                 region.batchFirst = mem.piFirst.position();
                 for (Mesh mesh : region.getSentMeshes()) {
                     WorldRenderer wr = ((ChunkMesh) mesh).wr;
@@ -384,6 +397,7 @@ public class NeoRenderer {
     Matrix4f modelViewMatrix = new Matrix4f();
     Matrix4f modelViewMatrixInv = new Matrix4f();
     Matrix4f projMatrix = new Matrix4f();
+    Matrix4f mvpMatrix = new Matrix4f();
 
     private int render(int pass, double alpha) {
         var mems = memMap.get(pass);
@@ -465,20 +479,32 @@ public class NeoRenderer {
 
         glGetInteger(GL_VIEWPORT, viewportBuf);
 
+        // Calculate combined model-view-projection matrix for frustum culling BEFORE inverting
+        modelViewMatrix.load(modelView);
+        modelView.flip();
+        
+        Matrix4f projMatrixForFrustum = new Matrix4f();
+        projMatrixForFrustum.load(projBuf);
+        projBuf.flip();
+        Matrix4f.mul(projMatrixForFrustum, modelViewMatrix, mvpMatrix);
+        frustumHelper.extractPlanes(mvpMatrix);
+        
+        // Now do the normal inversion for existing code
+        projBuf.position(0);
         projMatrix.load(projBuf);
         projBuf.flip();
         projMatrix.invert();
         //projMatrix.store(projInvBuf);
         //projInvBuf.flip();
 
-        modelViewMatrix.load(modelView);
-        modelView.flip();
         modelViewMatrixInv.load(modelViewMatrix).invert();
 
+        fogColorBuf.clear();
         fogColorBuf.limit(16);
         glGetFloat(GL_FOG_COLOR, fogColorBuf);
         fogColorBuf.limit(4);
 
+        fogStartEnd.clear();
         fogStartEnd.put(glGetFloat(GL_FOG_START));
         fogStartEnd.put(glGetFloat(GL_FOG_END));
 
