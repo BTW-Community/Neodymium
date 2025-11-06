@@ -13,7 +13,12 @@
     "PlayerControllerMPAccessor",
     "PlayerUsageSnooperAccessor",
     "ServerConfigurationManagerAccessor",
-    "TessellatorAccessor"
+    "TessellatorAccessor",
+    "renderdistance.ChunkTrackerMixin",
+    "renderdistance.EntityRendererMixin",
+    "renderdistance.GameSettingsMixin",
+    "renderdistance.RenderGlobalMixin",
+    "renderdistance.WorldRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1,

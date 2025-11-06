@@ -296,13 +296,14 @@ public class NeoRenderer {
 
     private static void updateRenderGlobalStats() {
         // Normally renderSortedRenderers does this, but we cancelled it
+        if (true) return;
 
         RenderGlobal rg = Minecraft.getMinecraft().renderGlobal;
 
         for(WorldRenderer wr : rg.sortedWorldRenderers) {
             if(wr != null) {
                 ++rg.renderersLoaded;
-                if (wr.skipRenderPass[0]) {
+                if (wr.skipRenderPass[0] && wr.skipRenderPass[1] && wr.skipRenderPass[2] && wr.skipRenderPass[3]) {
                     ++rg.renderersSkippingRenderPass;
                 } else if (!wr.isInFrustum) {
                     ++rg.renderersBeingClipped;

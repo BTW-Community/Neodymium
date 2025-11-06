@@ -1,4 +1,4 @@
-package makamys.neodymium.mixin;
+package makamys.neodymium.mixin.renderdistance;
 
 import net.minecraft.src.EnumOptions;
 import net.minecraft.src.GameSettings;
@@ -15,7 +15,7 @@ public abstract class GameSettingsMixin {
     @Final
     @Mutable
     @Shadow
-    private static final String[] RENDER_DISTANCES = new String[] {"options.renderDistance.ultrafar", "options.renderDistance.veryfar", "options.renderDistance.far", "options.renderDistance.normal", "options.renderDistance.short", "options.renderDistance.tiny"};
+    public static final String[] RENDER_DISTANCES = new String[] {"options.renderDistance.ultrafar", "options.renderDistance.veryfar", "options.renderDistance.far", "options.renderDistance.normal", "options.renderDistance.short", "options.renderDistance.tiny"};
 
     @Shadow public int renderDistance;
 

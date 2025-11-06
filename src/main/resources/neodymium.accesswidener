@@ -25,3 +25,4 @@ accessible field net/minecraft/src/RenderGlobal occlusionEnabled Z
 accessible field net/minecraft/src/RenderGlobal sortedWorldRenderers [Lnet/minecraft/src/WorldRenderer;
 accessible field net/minecraft/src/PlayerControllerMP netClientHandler Lnet/minecraft/src/NetClientHandler;
 accessible field net/minecraft/src/NetClientHandler doneLoadingTerrain Z
+accessible field net/minecraft/src/GameSettings RENDER_DISTANCES [Ljava/lang/String;
