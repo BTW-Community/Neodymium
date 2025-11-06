@@ -42,6 +42,8 @@ public class Config extends BTWAddon {
     public static boolean fogOcclusion;
     @ConfigBoolean(cat="render", def=false, com="Do fog occlusion even if fog is disabled.")
     public static boolean fogOcclusionWithoutFog;
+    @ConfigBoolean(cat="render", def=false, com="Build chunk meshes in parallel on multiple threads. Significantly improves chunk rebuild performance but may cause issues on some systems. Experimental feature.")
+    public static boolean parallelMeshBuilding;
     
     @ConfigEnum(cat="render", def="auto", clazz=AutomatableBoolean.class, com="Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine).\nValid values: true, false, auto")
     public static AutomatableBoolean renderFog;
@@ -140,6 +142,7 @@ public class Config extends BTWAddon {
         registerProperty("showDebugInfo", "true", "Set this to false to stop showing the debug info in the F3 overlay.");
         registerProperty("wireframe", "false", "");
         registerProperty("enableVanillaChunkMeshes", "false", "Enable building of vanilla chunk meshes. Makes it possible to switch to the vanilla renderer on the fly, at the cost of reducing chunk update performance.");
+        registerProperty("parallelMeshBuilding", "false", "Build chunk meshes in parallel on multiple threads. Significantly improves chunk rebuild performance but may cause issues on some systems. Experimental feature.");
     }
 
     @Override
@@ -164,6 +167,7 @@ public class Config extends BTWAddon {
         showDebugInfo = Boolean.parseBoolean(propertyValues.get("showDebugInfo"));
         wireframe = Boolean.parseBoolean(propertyValues.get("wireframe"));
         enableVanillaChunkMeshes = Boolean.parseBoolean(propertyValues.get("enableVanillaChunkMeshes"));
+        parallelMeshBuilding = Boolean.parseBoolean(propertyValues.get("parallelMeshBuilding"));
     }
 
 
