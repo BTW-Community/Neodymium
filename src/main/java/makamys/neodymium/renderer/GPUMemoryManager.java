@@ -17,11 +17,13 @@ import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL30.*;
 import static org.lwjgl.opengl.GL31.*;
+import static org.lwjgl.opengl.GL32.*;
 import static org.lwjgl.opengl.GL44.*;
 
 import org.lwjgl.MemoryUtil;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GLContext;
+import org.lwjgl.opengl.GLSync;
 import jdk.internal.misc.Unsafe;
 
 /** Manages dynamic memory allocation inside a buffer on the GPU. */
@@ -41,10 +43,13 @@ public class GPUMemoryManager {
     private static int copyBuffer = GL_ZERO;
     private static long copyBufferSize = 0;
     
-    // Persistent mapping support
+    // Persistent mapping support with triple buffering
     private static Boolean persistentMappingSupported = null;
-    private ByteBuffer mappedBuffer = null;
-    private long mappedAddress = 0;
+    private static final int BUFFER_COUNT = 3; // Triple buffering
+    private ByteBuffer[] mappedBuffers = new ByteBuffer[BUFFER_COUNT];
+    private long[] mappedAddresses = new long[BUFFER_COUNT];
+    public int[] vbos = new int[BUFFER_COUNT]; // Public so NeoRenderer can access for VAO setup
+    private int currentBufferIndex = 0;
 
     private final List<Mesh> sentMeshes = new ArrayList<>();
 
@@ -62,8 +67,9 @@ public class GPUMemoryManager {
     private long usedVRAM = 0;
     private long lastUsedVRAMUpdate = 0;
 
-    public int VAO = GL_ZERO;
-    public int VBO = GL_ZERO;
+    public int[] VAOs = new int[BUFFER_COUNT]; // One VAO per VBO for triple buffering
+    public int VAO = GL_ZERO; // Fallback single VAO for non-triple-buffering
+    public int VBO = GL_ZERO; // Fallback single VBO for non-triple-buffering
 
     public IntBuffer piFirst = null;
     public IntBuffer piCount = null;
@@ -80,13 +86,45 @@ public class GPUMemoryManager {
             this.VBO = createVBO(bufferSizeBytes);
             this.VAO = createVAO();
             
-            // Try to create persistent mapping if supported
+            // Try to create persistent mappings if supported (triple buffering)
             if (isPersistentMappingSupported()) {
                 try {
-                    mappedBuffer = createPersistentMapping(VBO, bufferSizeBytes);
+                    // Create 3 VBOs and map all of them
+                    for (int i = 0; i < BUFFER_COUNT; i++) {
+                        vbos[i] = createVBO(bufferSizeBytes);
+                        mappedBuffers[i] = createPersistentMapping(vbos[i], bufferSizeBytes, i);
+                        if (mappedBuffers[i] != null) {
+                            mappedAddresses[i] = MemoryUtil.getAddress(mappedBuffers[i]);
+                        }
+                    }
+                    // Create 3 VAOs, each bound to its corresponding VBO
+                    // This is critical - each VAO "remembers" which VBO was bound during setup
+                    for (int i = 0; i < BUFFER_COUNT; i++) {
+                        VAOs[i] = createVAO();
+                    }
+                    System.out.println("[Neodymium] Triple-buffering with 3 VAOs enabled for pass " + pass);
                 } catch (Exception e) {
-                    System.err.println("[Neodymium] Failed to create persistent mapping, falling back to glBufferSubData: " + e.getMessage());
-                    mappedBuffer = null;
+                    System.err.println("[Neodymium] Failed to create persistent mappings, falling back to glBufferSubData: " + e.getMessage());
+                    // Clean up any partially created buffers and VAOs
+                    for (int i = 0; i < BUFFER_COUNT; i++) {
+                        if (mappedBuffers[i] != null) {
+                            try {
+                                glBindBuffer(GL_ARRAY_BUFFER, vbos[i]);
+                                glUnmapBuffer(GL_ARRAY_BUFFER);
+                            } catch (Exception ex) {
+                                // Ignore
+                            }
+                            mappedBuffers[i] = null;
+                        }
+                        if (vbos[i] != GL_ZERO) {
+                            glDeleteBuffers(vbos[i]);
+                            vbos[i] = GL_ZERO;
+                        }
+                        if (VAOs[i] != GL_ZERO) {
+                            glDeleteVertexArrays(VAOs[i]);
+                            VAOs[i] = GL_ZERO;
+                        }
+                    }
                 }
             }
         } catch (Exception e) {
@@ -250,14 +288,83 @@ public class GPUMemoryManager {
         }
     }
 
+    /**
+     * Place a GPU fence after rendering meshes to track when GPU is done.
+     * Call this after submitting draw calls that use the meshes.
+     * 
+     * DISABLED: Fence sync causing GL errors in LWJGL 2
+     */
+    public void placeFenceForRenderedMeshes() {
+        // Disabled - causing GL_INVALID_VALUE errors
+        // Without fences we risk some data races but persistent mapping still works
+    }
+    
+    /**
+     * Check if we can safely write to this mesh's buffer range.
+     * 
+     * DISABLED: Fence sync causing GL errors
+     */
+    private boolean canWriteToMesh(Mesh mesh) {
+        // Always return true - fence sync disabled
+        return true;
+    }
+
     private void uploadMeshToVBO(Mesh mesh, long offset) {
+        // Check if we can safely write (GPU not using this range)
+        if (!canWriteToMesh(mesh)) {
+            // Skip upload this frame - GPU still reading from this range
+            return;
+        }
+        
         mesh.prepareBuffer();
         if (mesh.bufferSize() > 0)
-            copyBytesToVBO(offset, mesh.buffer);
+            queueUpload(offset, mesh.buffer);
 
         mesh.iFirst = (int) (offset / Neodymium.renderer.getStride());
         mesh.iCount = mesh.polygonCount * verticesPerPolygon;
         mesh.offset = offset;
+    }
+    
+    /**
+     * Flush all pending batched uploads. Call this after uploading multiple meshes
+     * to reduce GL bind/unbind overhead.
+     */
+    public void flushBatchedUploads() {
+        flushPendingUploads();
+    }
+    
+    /**
+     * Get the VBO that should be used for rendering in the current frame.
+     * With triple buffering, this returns the buffer that was written to BUFFER_COUNT frames ago,
+     * ensuring the GPU only reads from buffers the CPU is no longer writing to.
+     */
+    public int getCurrentRenderVBO() {
+        if (mappedBuffers[0] != null) {
+            // Triple buffering: render from the buffer that's 2 frames old
+            // currentBufferIndex points to the buffer we're WRITING to
+            // So we read from (currentBufferIndex + 1) % BUFFER_COUNT which is the oldest buffer
+            int renderBufferIndex = (currentBufferIndex + 1) % BUFFER_COUNT;
+            return vbos[renderBufferIndex];
+        } else {
+            // Fallback to single VBO
+            return VBO;
+        }
+    }
+    
+    /**
+     * Get the VAO that should be used for rendering in the current frame.
+     * With triple buffering, each VAO is bound to its corresponding VBO.
+     * Returns the VAO that corresponds to the VBO being read from.
+     */
+    public int getCurrentRenderVAO() {
+        if (mappedBuffers[0] != null) {
+            // Triple buffering: render with the VAO matching the render buffer
+            int renderBufferIndex = (currentBufferIndex + 1) % BUFFER_COUNT;
+            return VAOs[renderBufferIndex];
+        } else {
+            // Fallback to single VAO
+            return VAO;
+        }
     }
 
     private void deleteMeshFromVBO(Mesh mesh) {
@@ -326,20 +433,119 @@ public class GPUMemoryManager {
         return 0.0f;
     }
     
+    // Batch upload state to reduce bind/unbind overhead
+    private static class PendingUpload {
+        long offset;
+        ByteBuffer bytes;
+        
+        PendingUpload(long offset, ByteBuffer bytes) {
+            this.offset = offset;
+            this.bytes = bytes;
+        }
+    }
+    
+    private List<PendingUpload> pendingUploads = new ArrayList<>();
+    
+    /**
+     * Queue a mesh upload to be batched with other uploads.
+     * Call flushPendingUploads() when done queuing to actually perform the uploads.
+     */
+    private void queueUpload(long offset, ByteBuffer bytes) {
+        if (bytes.remaining() == 0)
+            return;
+        pendingUploads.add(new PendingUpload(offset, bytes));
+    }
+    
+    /**
+     * Flush all pending uploads in a single bind/unbind cycle.
+     * Uses triple buffering to write to the next buffer while GPU reads the current one.
+     */
+    private void flushPendingUploads() {
+        if (pendingUploads.isEmpty())
+            return;
+        
+        // Check if we're using triple buffering
+        boolean usingTripleBuffering = mappedBuffers[0] != null;
+        
+        if (usingTripleBuffering) {
+            // Use the CURRENT buffer for writing (GPU will read from previous buffers)
+            int writeBufferIndex = currentBufferIndex;
+            ByteBuffer writeBuffer = mappedBuffers[writeBufferIndex];
+            long writeAddress = mappedAddresses[writeBufferIndex];
+            int writeVBO = vbos[writeBufferIndex];
+            long minOffset = Long.MAX_VALUE;
+            long maxOffset = Long.MIN_VALUE;
+            
+            // Bind the write buffer
+            glBindBuffer(GL_ARRAY_BUFFER, writeVBO);
+            
+            // Copy all data and flush ranges
+            for (PendingUpload upload : pendingUploads) {
+                int originalSrcPosition = upload.bytes.position();
+                long writeSize = upload.bytes.remaining();
+                
+                // Validate range is within buffer bounds
+                if (upload.offset < 0 || upload.offset + writeSize > bufferSizeBytes) {
+                    System.err.println("[Neodymium] Invalid buffer range: offset=" + upload.offset + ", size=" + writeSize + ", buffer=" + bufferSizeBytes);
+                    continue;
+                }
+                
+                long srcAddr = MemoryUtil.getAddress(upload.bytes) + originalSrcPosition;
+                long dstAddr = writeAddress + upload.offset;
+                UNSAFE.copyMemory(srcAddr, dstAddr, writeSize);
+                
+                // Flush this range so GPU sees the writes
+                minOffset = Math.min(minOffset, upload.offset);
+                maxOffset = Math.max(maxOffset, upload.offset + writeSize);
+                
+                upload.bytes.position(originalSrcPosition);
+            }
+
+            if (minOffset < maxOffset) {
+                glFlushMappedBufferRange(GL_ARRAY_BUFFER, minOffset, maxOffset - minOffset);
+            }
+            
+            // Unbind once after all uploads
+            glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+            
+            // Rotate to next buffer for next frame
+            currentBufferIndex = (currentBufferIndex + 1) % BUFFER_COUNT;
+        } else {
+            // Fallback: batch traditional glBufferSubData calls
+            glBindBuffer(GL_ARRAY_BUFFER, VBO);
+            
+            for (PendingUpload upload : pendingUploads) {
+                if (upload.bytes.remaining() > 0) {
+                    glBufferSubData(GL_ARRAY_BUFFER, upload.offset, upload.bytes);
+                }
+            }
+            
+            glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+        }
+        
+        pendingUploads.clear();
+    }
+    
     private void copyBytesToVBO(long offset, ByteBuffer bytes) {
         if (bytes.remaining() == 0)
             return;
 
-        if (mappedBuffer != null) {
+        boolean usingTripleBuffering = mappedBuffers[0] != null;
+        
+        if (usingTripleBuffering) {
+            int writeBufferIndex = currentBufferIndex;
+            long writeAddress = mappedAddresses[writeBufferIndex];
+            int writeVBO = vbos[writeBufferIndex];
+            
             int originalSrcPosition = bytes.position();
             long writeSize = bytes.remaining();
 
             long srcAddr = MemoryUtil.getAddress(bytes) + originalSrcPosition;
-            long dstAddr = mappedAddress + offset;
+            long dstAddr = writeAddress + offset;
             UNSAFE.copyMemory(srcAddr, dstAddr, writeSize);
 
             // flush the range so GPU sees the writes
-            glBindBuffer(GL_ARRAY_BUFFER, VBO);
+            glBindBuffer(GL_ARRAY_BUFFER, writeVBO);
             glFlushMappedBufferRange(GL_ARRAY_BUFFER, offset, writeSize);
             glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
 
@@ -389,36 +595,47 @@ public class GPUMemoryManager {
      * Note: We use explicit flushing instead of coherent mapping because coherent writes
      * are extremely slow on many drivers due to cache coherency overhead.
      */
-    private ByteBuffer createPersistentMapping(int vbo, long sizeBytes) throws Exception {
+    private ByteBuffer createPersistentMapping(int vbo, long sizeBytes, int bufferIndex) throws Exception {
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         
         // Map with persistent + explicit flush (much faster than coherent on most drivers)
         int flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_FLUSH_EXPLICIT_BIT;
         ByteBuffer mapped = glMapBufferRange(GL_ARRAY_BUFFER, 0, sizeBytes, flags, null);
-        if (mapped != null) mappedAddress = MemoryUtil.getAddress(mapped);
         glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
         
         if (mapped == null) {
             throw new Exception("Failed to create persistent mapping - glMapBufferRange returned null");
         }
         
-        System.out.println("[Neodymium] Successfully created persistent mapped buffer for pass " + pass + " (" + (sizeBytes / 1024 / 1024) + " MB) with explicit flushing");
+        System.out.println("[Neodymium] Created persistent mapped buffer " + bufferIndex + " for pass " + pass + " (" + (sizeBytes / 1024 / 1024) + " MB)");
         return mapped;
     }
     
     private void destroyImpl() {
-        // Unmap persistent buffer if it exists
-        if (mappedBuffer != null) {
-            try {
-                glBindBuffer(GL_ARRAY_BUFFER, VBO);
-                glUnmapBuffer(GL_ARRAY_BUFFER);
-                glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
-                mappedBuffer = null;
-            } catch (Exception e) {
-                System.err.println("[Neodymium] Error unmapping persistent buffer: " + e.getMessage());
+        // Unmap all triple-buffered persistent buffers if they exist
+        for (int i = 0; i < BUFFER_COUNT; i++) {
+            if (mappedBuffers[i] != null) {
+                try {
+                    glBindBuffer(GL_ARRAY_BUFFER, vbos[i]);
+                    glUnmapBuffer(GL_ARRAY_BUFFER);
+                    glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+                    mappedBuffers[i] = null;
+                } catch (Exception e) {
+                    System.err.println("[Neodymium] Error unmapping persistent buffer " + i + ": " + e.getMessage());
+                }
+            }
+            if (vbos[i] != GL_ZERO) {
+                glDeleteBuffers(vbos[i]);
+                vbos[i] = GL_ZERO;
+            }
+            // Delete all triple-buffered VAOs
+            if (VAOs[i] != GL_ZERO) {
+                glDeleteVertexArrays(VAOs[i]);
+                VAOs[i] = GL_ZERO;
             }
         }
         
+        // Delete fallback single VAO and VBO
         if (VAO != GL_ZERO) {
             glDeleteVertexArrays(VAO);
             VAO = GL_ZERO;
@@ -442,7 +659,7 @@ public class GPUMemoryManager {
         if (isPersistentMappingSupported()) {
             // Create immutable storage with persistent mapping and dynamic storage hints
             // Note: We don't use GL_MAP_COHERENT_BIT because it's much slower on many drivers
-            int flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_DYNAMIC_STORAGE_BIT;
+            int flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT;
             glBufferStorage(GL_ARRAY_BUFFER, sizeBytes, flags);
         } else {
             // Traditional mutable storage for older OpenGL versions

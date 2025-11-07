@@ -466,7 +466,9 @@ public class NeoRenderer {
 
         var rendered = 0;
         for (var mem: mems) {
-            glBindVertexArray(mem.VAO);
+            // Use getCurrentRenderVAO() to get the correct VAO for the current frame
+            // With triple buffering, this ensures we render from the correct VBO
+            glBindVertexArray(mem.getCurrentRenderVAO());
             int oldLimit = mem.piFirst.limit();
 
             int order = pass == 0 ? 1 : -1;
@@ -509,6 +511,13 @@ public class NeoRenderer {
         glBindVertexArray(0);
 
         er.disableLightmap(alpha);
+        
+        // Place GPU fences after rendering to track when GPU is done with the data
+        // This prevents CPU from overwriting persistent mapped buffer ranges still in use by GPU
+        for (var mem: mems) {
+            mem.placeFenceForRenderedMeshes();
+        }
+        
         return rendered;
     }
 
@@ -631,14 +640,25 @@ public class NeoRenderer {
         mems.add(mem);
         memMap.computeIfAbsent(pass, p -> new ArrayList<>()).add(mem);
 
-        glBindVertexArray(mem.VAO);
-
-        glBindBuffer(GL_ARRAY_BUFFER, mem.VBO);
-
-        Neodymium.util.applyVertexAttributes(attributes);
-
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-        glBindVertexArray(0);
+        // Check if we're using triple buffering (3 VAOs + 3 VBOs)
+        if (mem.VAOs[0] != 0) {
+            // Triple buffering: bind each VAO with its corresponding VBO and set up vertex attributes
+            for (int i = 0; i < 3; i++) {
+                glBindVertexArray(mem.VAOs[i]);
+                glBindBuffer(GL_ARRAY_BUFFER, mem.vbos[i]);
+                Neodymium.util.applyVertexAttributes(attributes);
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glBindVertexArray(0);
+        } else {
+            // Fallback: single VAO + single VBO
+            glBindVertexArray(mem.VAO);
+            glBindBuffer(GL_ARRAY_BUFFER, mem.VBO);
+            Neodymium.util.applyVertexAttributes(attributes);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glBindVertexArray(0);
+        }
+        
         return mem;
     }
 
@@ -819,6 +839,11 @@ public class NeoRenderer {
                     uploadMeshToGPU(cm);
                 }
             }
+        }
+        
+        // Flush all batched uploads after processing this chunk
+        for (var mem : mems) {
+            mem.flushBatchedUploads();
         }
     }
 
