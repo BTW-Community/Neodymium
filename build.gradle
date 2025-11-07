@@ -37,9 +37,10 @@ loom {
     addMinecraftJarProcessor(
             BTWJarReplacer, "BTWJarReplacer", projectDir.toString()
     )
+
 }
 
-def lwjglVersion = System.getProperty("os.name").toLowerCase().contains("mac") ? "2.9.1" : "2.9.0"
+def lwjglVersion = System.getProperty("os.name").toLowerCase().contains("mac") ? "2.9.1" : "2.9.3"
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -104,7 +105,13 @@ tasks.withType(JavaCompile).configureEach {
 java {
     withSourcesJar()
 }
-
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += [
+            "-Xlint:unchecked",
+            "-Xlint:deprecation",
+            "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED"
+    ]
+}
 jar {
     from sourceSets.main.output.resourcesDir
     from sourceSets.main.output.classesDirs
@@ -121,6 +128,12 @@ remapJar {
 loom {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(net.fabricmc.loom.task.RunGameTask).configureEach {
+    jvmArgs += [
+            "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED"
+    ]
 }
 
 class BTWJarReplacer implements MinecraftJarProcessor<Spec> {

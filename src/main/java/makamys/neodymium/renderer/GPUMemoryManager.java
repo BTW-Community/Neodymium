@@ -17,9 +17,16 @@ import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL30.*;
 import static org.lwjgl.opengl.GL31.*;
+import static org.lwjgl.opengl.GL44.*;
+
+import org.lwjgl.MemoryUtil;
+import org.lwjgl.opengl.ContextCapabilities;
+import org.lwjgl.opengl.GLContext;
+import jdk.internal.misc.Unsafe;
 
 /** Manages dynamic memory allocation inside a buffer on the GPU. */
 public class GPUMemoryManager {
+
     private static final long MEGABYTE = 1024 * 1024L;
     private static final long[] BUFFER_SIZE_BYTES = {
             bufferSizePass0 * MEGABYTE,
@@ -29,9 +36,15 @@ public class GPUMemoryManager {
     private static final int INDEX_ALLOCATION_SIZE_BYTES = 512 * 4;
 
     private static final long USED_VRAM_UPDATE_RATE = 1_000_000_000L;
+    public static final Unsafe UNSAFE = jdk.internal.misc.Unsafe.getUnsafe();
 
     private static int copyBuffer = GL_ZERO;
     private static long copyBufferSize = 0;
+    
+    // Persistent mapping support
+    private static Boolean persistentMappingSupported = null;
+    private ByteBuffer mappedBuffer = null;
+    private long mappedAddress = 0;
 
     private final List<Mesh> sentMeshes = new ArrayList<>();
 
@@ -66,6 +79,16 @@ public class GPUMemoryManager {
         try {
             this.VBO = createVBO(bufferSizeBytes);
             this.VAO = createVAO();
+            
+            // Try to create persistent mapping if supported
+            if (isPersistentMappingSupported()) {
+                try {
+                    mappedBuffer = createPersistentMapping(VBO, bufferSizeBytes);
+                } catch (Exception e) {
+                    System.err.println("[Neodymium] Failed to create persistent mapping, falling back to glBufferSubData: " + e.getMessage());
+                    mappedBuffer = null;
+                }
+            }
         } catch (Exception e) {
             destroyImpl();
             throw e;
@@ -257,13 +280,76 @@ public class GPUMemoryManager {
         mesh.offset = newOffset;
     }
 
+    /**
+     * Check if persistent mapped buffers are supported (OpenGL 4.4+)
+     */
+    private static boolean isPersistentMappingSupported() {
+        if (persistentMappingSupported == null) {
+            try {
+                String version = glGetString(GL_VERSION);
+                String extensions = glGetString(GL_EXTENSIONS);
+                
+                // Check OpenGL version or ARB_buffer_storage extension
+                boolean hasBufferStorage = extensions != null && extensions.contains("GL_ARB_buffer_storage");
+                boolean isGL44 = version != null && parseGLVersion(version) >= 4.4f;
+                
+                persistentMappingSupported = isGL44 || hasBufferStorage;
+                
+                if (persistentMappingSupported) {
+                    System.out.println("[Neodymium] Persistent mapped buffers supported - using optimized upload path (GL " + version + ")");
+                } else {
+                    System.out.println("[Neodymium] Persistent mapped buffers not supported - using fallback path (GL " + version + ")");
+                }
+            } catch (Exception e) {
+                persistentMappingSupported = false;
+                System.err.println("[Neodymium] Error detecting persistent mapping support: " + e.getMessage());
+            }
+        }
+        return persistentMappingSupported;
+    }
+    
+    /**
+     * Parse OpenGL version string to float (e.g., "4.6.0" -> 4.6f)
+     */
+    private static float parseGLVersion(String version) {
+        try {
+            // Extract major.minor from version string (e.g., "4.6.0 NVIDIA 461.40")
+            String[] parts = version.split("\\s")[0].split("\\.");
+            if (parts.length >= 2) {
+                int major = Integer.parseInt(parts[0]);
+                int minor = Integer.parseInt(parts[1]);
+                return major + (minor / 10.0f);
+            }
+        } catch (Exception e) {
+            // Ignore parsing errors
+        }
+        return 0.0f;
+    }
+    
     private void copyBytesToVBO(long offset, ByteBuffer bytes) {
         if (bytes.remaining() == 0)
             return;
 
-        glBindBuffer(GL_ARRAY_BUFFER, VBO);
-        glBufferSubData(GL_ARRAY_BUFFER, offset, bytes);
-        glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+        if (mappedBuffer != null) {
+            int originalSrcPosition = bytes.position();
+            long writeSize = bytes.remaining();
+
+            long srcAddr = MemoryUtil.getAddress(bytes) + originalSrcPosition;
+            long dstAddr = mappedAddress + offset;
+            UNSAFE.copyMemory(srcAddr, dstAddr, writeSize);
+
+            // flush the range so GPU sees the writes
+            glBindBuffer(GL_ARRAY_BUFFER, VBO);
+            glFlushMappedBufferRange(GL_ARRAY_BUFFER, offset, writeSize);
+            glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+
+            bytes.position(originalSrcPosition);
+        } else {
+            // Fallback to traditional glBufferSubData
+            glBindBuffer(GL_ARRAY_BUFFER, VBO);
+            glBufferSubData(GL_ARRAY_BUFFER, offset, bytes);
+            glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+        }
     }
     
     private void moveBytesInVBO(long sourceOffsetBytes, long targetOffsetBytes, long sizeBytes) {
@@ -296,7 +382,43 @@ public class GPUMemoryManager {
         return sentMeshes.isEmpty() ? 0 : sentMeshes.get(sentMeshes.size() - 1).getEnd();
     }
 
+    /**
+     * Create a persistent mapped buffer for direct CPU→GPU memory access.
+     * Uses glMapBufferRange with GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_FLUSH_EXPLICIT_BIT
+     * 
+     * Note: We use explicit flushing instead of coherent mapping because coherent writes
+     * are extremely slow on many drivers due to cache coherency overhead.
+     */
+    private ByteBuffer createPersistentMapping(int vbo, long sizeBytes) throws Exception {
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        
+        // Map with persistent + explicit flush (much faster than coherent on most drivers)
+        int flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_FLUSH_EXPLICIT_BIT;
+        ByteBuffer mapped = glMapBufferRange(GL_ARRAY_BUFFER, 0, sizeBytes, flags, null);
+        if (mapped != null) mappedAddress = MemoryUtil.getAddress(mapped);
+        glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+        
+        if (mapped == null) {
+            throw new Exception("Failed to create persistent mapping - glMapBufferRange returned null");
+        }
+        
+        System.out.println("[Neodymium] Successfully created persistent mapped buffer for pass " + pass + " (" + (sizeBytes / 1024 / 1024) + " MB) with explicit flushing");
+        return mapped;
+    }
+    
     private void destroyImpl() {
+        // Unmap persistent buffer if it exists
+        if (mappedBuffer != null) {
+            try {
+                glBindBuffer(GL_ARRAY_BUFFER, VBO);
+                glUnmapBuffer(GL_ARRAY_BUFFER);
+                glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+                mappedBuffer = null;
+            } catch (Exception e) {
+                System.err.println("[Neodymium] Error unmapping persistent buffer: " + e.getMessage());
+            }
+        }
+        
         if (VAO != GL_ZERO) {
             glDeleteVertexArrays(VAO);
             VAO = GL_ZERO;
@@ -315,7 +437,18 @@ public class GPUMemoryManager {
             throw new Exception("Failed to create new VBO");
 
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, sizeBytes, GL_DYNAMIC_DRAW);
+        
+        // Use glBufferStorage for persistent mapping if supported, otherwise fall back to glBufferData
+        if (isPersistentMappingSupported()) {
+            // Create immutable storage with persistent mapping and dynamic storage hints
+            // Note: We don't use GL_MAP_COHERENT_BIT because it's much slower on many drivers
+            int flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_DYNAMIC_STORAGE_BIT;
+            glBufferStorage(GL_ARRAY_BUFFER, sizeBytes, flags);
+        } else {
+            // Traditional mutable storage for older OpenGL versions
+            glBufferData(GL_ARRAY_BUFFER, sizeBytes, GL_DYNAMIC_DRAW);
+        }
+        
         glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
 
         if (checkGLError()) {
