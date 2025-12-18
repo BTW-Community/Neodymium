@@ -1,3 +1,11 @@
+## Quick start guide
+
+* Clone this repository
+* Launch the *install.bat*
+* Wait till it fully finishes
+* Run the gradle task *build* and then *runClient*
+
+
 # This is a fork of [Makamys' Neodymium mod for Minecraft 1.7.10](https://github.com/makamys/Neodymium) for BTW CE.
 What follows is the original README.
 # Neodymium

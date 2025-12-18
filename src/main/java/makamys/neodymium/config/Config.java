@@ -12,17 +12,22 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.nio.file.FileSystems;
 import java.nio.file.WatchEvent;
+
+import api.BTWAddon;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.util.*;
 
 import btw.BTWAddon;
+
+import api.config.AddonConfig;
 import makamys.neodymium.Constants;
 import makamys.neodymium.command.NeodymiumCommand;
 import org.lwjgl.input.Keyboard;
 
 public class Config extends BTWAddon {
     public static Config instance;
+
     @ConfigBoolean(cat="_general", def=true, com="Set this to false to fully disable the mod.")
     public static boolean enabled;
     @ConfigBoolean(cat="_general", def=false, com="Apply changes made in the config file immediately without having to manually reload the renderer. Off by default because it could potentially cause poor performance on certain platforms.")
@@ -31,6 +36,7 @@ public class Config extends BTWAddon {
     @NeedsReload
     @ConfigBoolean(cat="render", def=false, com="Simplify chunk meshes so they are made of less vertices. Reduces vertex count at the cost of increasing shader complexity. It seems to reduce performance overall.")
     public static boolean simplifyChunkMeshes;
+
     @ConfigBoolean(cat="render", def=true, com="Don't submit faces for rendering if they are facing away from the camera. Reduces GPU workload at the cost of increasing driver overhead. This will improve the framerate most of the time, but may reduce it if you are not fillrate-limited (such as when playing on a small resolution).")
     public static boolean cullFaces;
     @NeedsReload
@@ -46,11 +52,12 @@ public class Config extends BTWAddon {
     @NeedsReload
     @ConfigInt(cat="render", def=512, min=1, max=Integer.MAX_VALUE, com="VRAM buffer size (MB). 512 seems to be a good value on Normal render distance. Increase this if you encounter warnings about the VRAM getting full. Does not affect RAM usage.")
     public static int VRAMSize;
+    
     @ConfigEnum(cat="render", def="auto", clazz=AutomatableBoolean.class, com="Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine).\nValid values: true, false, auto")
     public static AutomatableBoolean renderFog;
     @ConfigInt(cat="render", def=Integer.MAX_VALUE, min=0, max=Integer.MAX_VALUE, com="Chunks further away than this distance (in chunks) will not have unaligned quads such as tall grass rendered.")
     public static int maxUnalignedQuadDistance;
-    
+
     @ConfigBoolean(cat="misc", def=true, com="Replace splash that says 'OpenGL 1.2!' with 'OpenGL 3.3!'. Just for fun.")
     public static boolean replaceOpenGLSplash;
     @ConfigBoolean(cat="misc", def=false, com="Don't warn about incompatibilities in chat, and activate renderer even in spite of critical ones.")
@@ -271,7 +278,7 @@ public class Config extends BTWAddon {
         
         return reloaded;
     }
-
+    
     private static void registerWatchService() throws IOException {
         watcher = FileSystems.getDefault().newWatchService();
         configFile.toPath().getParent().register(watcher, ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY);
@@ -283,11 +290,6 @@ public class Config extends BTWAddon {
             list.add(new HumanReadableConfigElement(prop));
         }
         return list;
-    }
-
-    @Override
-    public void preInitialize() {
-        this.registerProperties();
     }
 
     @Override
