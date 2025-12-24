@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import net.minecraft.src.*;
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -126,7 +127,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
     }
 
 
-    @Redirect(method = "preRenderBlocks",
+    @Redirect(method = "updateRenderer",
               at = @At(value = "INVOKE",
                        target = "Lorg/lwjgl/opengl/GL11;glNewList(II)V"),
               require = 1)
@@ -136,7 +137,7 @@ public abstract class MixinWorldRenderer implements IWorldRenderer {
         }
     }
 
-    @Redirect(method = "postRenderBlocks",
+    @Redirect(method = "updateRenderer",
               at = @At(value = "INVOKE",
                        target = "Lorg/lwjgl/opengl/GL11;glEndList()V"),
               require = 1)

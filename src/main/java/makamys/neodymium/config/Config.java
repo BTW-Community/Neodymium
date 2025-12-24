@@ -18,8 +18,6 @@ import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.util.*;
 
-import btw.BTWAddon;
-
 import api.config.AddonConfig;
 import makamys.neodymium.Constants;
 import makamys.neodymium.command.NeodymiumCommand;
@@ -53,7 +51,7 @@ public class Config extends BTWAddon {
     @ConfigInt(cat="render", def=512, min=1, max=Integer.MAX_VALUE, com="VRAM buffer size (MB). 512 seems to be a good value on Normal render distance. Increase this if you encounter warnings about the VRAM getting full. Does not affect RAM usage.")
     public static int VRAMSize;
     
-    @ConfigEnum(cat="render", def="auto", clazz=AutomatableBoolean.class, com="Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine).\nValid values: true, false, auto")
+    @ConfigEnum(cat="render", def="auto", clazz=AutomatableBoolean.class, com="Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine). Valid values: true, false, auto")
     public static AutomatableBoolean renderFog;
     @ConfigInt(cat="render", def=Integer.MAX_VALUE, min=0, max=Integer.MAX_VALUE, com="Chunks further away than this distance (in chunks) will not have unaligned quads such as tall grass rendered.")
     public static int maxUnalignedQuadDistance;
@@ -84,49 +82,49 @@ public class Config extends BTWAddon {
         //super("Neodymium BTW", Constants.VERSION, "ND");
     }
 
-    private void registerProperties() {
-        registerProperty("enabled", "true", "Set this to false to fully disable the mod.");
-        registerProperty("hotswap", "false", "DOESNT WORK: Apply changes made in the config file immediately without having to manually reload the renderer. Off by default because it could potentially cause poor performance on certain platforms.");
-        registerProperty("simplifyChunkMeshes", "false", "Simplify chunk meshes so they are made of less vertices. Reduces vertex count at the cost of increasing shader complexity. It seems to reduce performance overall.");
-        registerProperty("cullFaces", "true", "Don't submit faces for rendering if they are facing away from the camera. Reduces GPU workload at the cost of increasing driver overhead. This will improve the framerate most of the time, but may reduce it if you are not fillrate-limited (such as when playing on a small resolution).");
-        registerProperty("shortUV", "false", "Store texture coordinates as shorts instead of floats. Slightly reduces memory usage and might improve performance by small amount. Might affect visuals slightly, but it's only noticable if the texture atlas is huge.");
-        registerProperty("sortFrequency", "1", "Interval (in frames) between the sorting of transparent meshes. Increasing this will reduce CPU usage, but also increase the likelyhood of graphical artifacts appearing when transparent chunks are loaded.");
-        registerProperty("fogOcclusion", "true", "Don't render meshes that are shrouded in fog. OptiFine also does this when fog is turned on, this setting makes Neodymium follow suit.");
-        registerProperty("fogOcclusionWithoutFog", "false", "Do fog occlusion even if fog is disabled.");
-        registerProperty("VRAMSize", "512", "VRAM buffer size (MB). 512 seems to be a good value on Normal render distance. Increase this if you encounter warnings about the VRAM getting full. Does not affect RAM usage.");
-        registerProperty("renderFog", "auto", "Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine).\nValid values: true, false, auto");
-        registerProperty("maxUnalignedQuadDistance", "2147483647", "Chunks further away than this distance (in chunks) will not have unaligned quads such as tall grass rendered.");
-        registerProperty("replaceOpenGLSplash", "true", "DOESNT WORK: Replace splash that says 'OpenGL 1.2!' with 'OpenGL 3.3!'. Just for fun.");
-        registerProperty("ignoreIncompatibilities", "false", "Don't warn about incompatibilities in chat, and activate renderer even in spite of critical ones.");
-        registerProperty("silenceErrors", "false", "Don't print non-critical rendering errors.");
-        registerProperty("maxMeshesPerFrame", "-1", "");
-        registerProperty("debugPrefix", "61", "The LWJGL keycode of the key that has to be held down while pressing the debug keybinds. Setting this to 0 will make the keybinds usable without holding anything else down. Setting this to -1 will disable debug keybinds entirely.");
-        registerProperty("showDebugInfo", "true", "Set this to false to stop showing the debug info in the F3 overlay.");
-        registerProperty("wireframe", "false", "");
-        registerProperty("enableVanillaChunkMeshes", "false", "Enable building of vanilla chunk meshes. Makes it possible to switch to the vanilla renderer on the fly, at the cost of reducing chunk update performance.");
+    public void registerConfigProperties(AddonConfig config) {
+        config.registerBoolean("enabled", true, "Set this to false to fully disable the mod.");
+        config.registerBoolean("hotswap", false, "DOESNT WORK: Apply changes made in the config file immediately without having to manually reload the renderer. Off by default because it could potentially cause poor performance on certain platforms.");
+        config.registerBoolean("simplifyChunkMeshes", false, "Simplify chunk meshes so they are made of less vertices. Reduces vertex count at the cost of increasing shader complexity. It seems to reduce performance overall.");
+        config.registerBoolean("cullFaces", true, "Don't submit faces for rendering if they are facing away from the camera. Reduces GPU workload at the cost of increasing driver overhead. This will improve the framerate most of the time, but may reduce it if you are not fillrate-limited (such as when playing on a small resolution).");
+        config.registerBoolean("shortUV", false, "Store texture coordinates as shorts instead of floats. Slightly reduces memory usage and might improve performance by small amount. Might affect visuals slightly, but it's only noticable if the texture atlas is huge.");
+        config.registerInt("sortFrequency", 1, "Interval (in frames) between the sorting of transparent meshes. Increasing this will reduce CPU usage, but also increase the likelyhood of graphical artifacts appearing when transparent chunks are loaded.");
+        config.registerBoolean("fogOcclusion", true, "Don't render meshes that are shrouded in fog. OptiFine also does this when fog is turned on, this setting makes Neodymium follow suit.");
+        config.registerBoolean("fogOcclusionWithoutFog", false, "Do fog occlusion even if fog is disabled.");
+        config.registerInt("VRAMSize", 512, "VRAM buffer size (MB). 512 seems to be a good value on Normal render distance. Increase this if you encounter warnings about the VRAM getting full. Does not affect RAM usage.");
+        config.registerString("renderFog", "auto", "Render fog? Slightly reduces framerate. `auto` means the OpenGL setting will be respected (as set by mods like OptiFine). Valid values: true, false, auto");
+        config.registerInt("maxUnalignedQuadDistance", 2147483647, "Chunks further away than this distance (in chunks) will not have unaligned quads such as tall grass rendered.");
+        config.registerBoolean("replaceOpenGLSplash", true, "DOESNT WORK: Replace splash that says 'OpenGL 1.2!' with 'OpenGL 3.3!'. Just for fun.");
+        config.registerBoolean("ignoreIncompatibilities", false, "Don't warn about incompatibilities in chat, and activate renderer even in spite of critical ones.");
+        config.registerBoolean("silenceErrors", false, "Don't print non-critical rendering errors.");
+        config.registerInt("maxMeshesPerFrame", -1, "");
+        config.registerInt("debugPrefix", 61, "The LWJGL keycode of the key that has to be held down while pressing the debug keybinds. Setting this to 0 will make the keybinds usable without holding anything else down. Setting this to -1 will disable debug keybinds entirely.");
+        config.registerBoolean("showDebugInfo", true, "Set this to false to stop showing the debug info in the F3 overlay.");
+        config.registerBoolean("wireframe", false, "");
+        config.registerBoolean("enableVanillaChunkMeshes", false, "Enable building of vanilla chunk meshes. Makes it possible to switch to the vanilla renderer on the fly, at the cost of reducing chunk update performance.");
     }
 
     @Override
-    public void handleConfigProperties(Map<String, String> propertyValues) {
-        enabled = Boolean.parseBoolean(propertyValues.get("enabled"));
-        hotswap = Boolean.parseBoolean(propertyValues.get("hotswap"));
-        simplifyChunkMeshes = Boolean.parseBoolean(propertyValues.get("simplifyChunkMeshes"));
-        cullFaces = Boolean.parseBoolean(propertyValues.get("cullFaces"));
-        shortUV = Boolean.parseBoolean(propertyValues.get("shortUV"));
-        sortFrequency = Integer.parseInt(propertyValues.get("sortFrequency"));
-        fogOcclusion = Boolean.parseBoolean(propertyValues.get("fogOcclusion"));
-        fogOcclusionWithoutFog = Boolean.parseBoolean(propertyValues.get("fogOcclusionWithoutFog"));
-        VRAMSize = Integer.parseInt(propertyValues.get("VRAMSize"));
-        renderFog = AutomatableBoolean.valueOf(propertyValues.get("renderFog").toUpperCase());
-        maxUnalignedQuadDistance = Integer.parseInt(propertyValues.get("maxUnalignedQuadDistance"));
-        replaceOpenGLSplash = Boolean.parseBoolean(propertyValues.get("replaceOpenGLSplash"));
-        ignoreIncompatibilities = Boolean.parseBoolean(propertyValues.get("ignoreIncompatibilities"));
-        silenceErrors = Boolean.parseBoolean(propertyValues.get("silenceErrors"));
-        maxMeshesPerFrame = Integer.parseInt(propertyValues.get("maxMeshesPerFrame"));
-        debugPrefix = Integer.parseInt(propertyValues.get("debugPrefix"));
-        showDebugInfo = Boolean.parseBoolean(propertyValues.get("showDebugInfo"));
-        wireframe = Boolean.parseBoolean(propertyValues.get("wireframe"));
-        enableVanillaChunkMeshes = Boolean.parseBoolean(propertyValues.get("enableVanillaChunkMeshes"));
+    public void handleConfigProperties(AddonConfig config) {
+        enabled = config.getBoolean("enabled");
+        hotswap = config.getBoolean("hotswap");
+        simplifyChunkMeshes = config.getBoolean("simplifyChunkMeshes");
+        cullFaces = config.getBoolean("cullFaces");
+        shortUV = config.getBoolean("shortUV");
+        sortFrequency = config.getInt("sortFrequency");
+        fogOcclusion = config.getBoolean("fogOcclusion");
+        fogOcclusionWithoutFog = config.getBoolean("fogOcclusionWithoutFog");
+        VRAMSize = config.getInt("VRAMSize");
+        renderFog = AutomatableBoolean.valueOf(config.getString("renderFog").toUpperCase());
+        maxUnalignedQuadDistance = config.getInt("maxUnalignedQuadDistance");
+        replaceOpenGLSplash = config.getBoolean("replaceOpenGLSplash");
+        ignoreIncompatibilities = config.getBoolean("ignoreIncompatibilities");
+        silenceErrors = config.getBoolean("silenceErrors");
+        maxMeshesPerFrame = config.getInt("maxMeshesPerFrame");
+        debugPrefix = config.getInt("debugPrefix");
+        showDebugInfo = config.getBoolean("showDebugInfo");
+        wireframe = config.getBoolean("wireframe");
+        enableVanillaChunkMeshes = config.getBoolean("enableVanillaChunkMeshes");
     }
 
     /*public static void reloadConfig(ReloadInfo info) {
