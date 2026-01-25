@@ -1,11 +1,4 @@
 #version 140
-precision highp float;
-precision highp int;
-precision lowp sampler2D;
-precision lowp samplerCube;
-precision mediump int;
-precision lowp sampler2D;
-precision lowp samplerCube;
 out vec4 FragColor;
 
 in vec2 TexCoord;

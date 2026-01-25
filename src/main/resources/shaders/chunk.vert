@@ -1,12 +1,5 @@
 #version 140
 #extension GL_ARB_explicit_attrib_location : enable
-precision highp float;
-precision highp int;
-precision lowp sampler2D;
-precision lowp samplerCube;
-precision mediump int;
-precision lowp sampler2D;
-precision lowp samplerCube;
 layout (location = ATTRIB_POS) in vec3 aPos;
 layout (location = ATTRIB_TEXTURE) in vec2 aTexCoord;
 layout (location = ATTRIB_BRIGHTNESS) in vec2 aBTexCoord;

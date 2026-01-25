@@ -290,11 +290,17 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
             criticalWarns.add(new Warning("Neodymium has been disabled due to a critical incompatibility."));
         }
         
-        for(Warning warn : warns) {
+        for (Warning warn : warns) {
             LOGGER.log(System.Logger.Level.WARNING, warn.text);
+            if (Minecraft.getMinecraft().thePlayer != null) {
+                ChatUtil.showChatMessage("§e[Neodymium] Warning: " + warn.text);
+            }
         }
-        for(Warning criticalWarn : criticalWarns) {
+        for (Warning criticalWarn : criticalWarns) {
             LOGGER.log(System.Logger.Level.WARNING, "Critical: " + criticalWarn.text);
+            if (Minecraft.getMinecraft().thePlayer != null) {
+                ChatUtil.showChatMessage("§c[Neodymium] Critical Warning: " + criticalWarn.text);
+            }
         }
         
         return new Pair(warns, criticalWarns);
