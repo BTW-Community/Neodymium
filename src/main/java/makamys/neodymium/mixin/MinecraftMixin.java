@@ -4,6 +4,7 @@ import makamys.neodymium.Compat;
 import makamys.neodymium.ElementType;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.Phase;
+import makamys.neodymium.util.AutoTest;
 import net.minecraft.src.Minecraft;
 import net.minecraft.src.FontRenderer;
 import net.minecraft.src.Profiler;
@@ -52,8 +53,16 @@ public class MinecraftMixin {
         Neodymium.instance.onClientTick();
     }
 
+    @Inject(method = "runTick", at = @At("TAIL"))
+    private void runTickAutoTestMixin(CallbackInfo ci) {
+        if (AutoTest.ENABLED)
+            AutoTest.onTick((Minecraft) (Object) this);
+    }
+
     @Inject(method = "runGameLoop", at = @At(value = "INVOKE", target = "Lnet/minecraft/src/EntityRenderer;updateCameraAndRender(F)V"))
     private void runGameLoopMixin(CallbackInfo ci) {
+        if (AutoTest.ENABLED)
+            AutoTest.onFrame();
         Neodymium.instance.onRenderTick(Phase.START);
     }
 

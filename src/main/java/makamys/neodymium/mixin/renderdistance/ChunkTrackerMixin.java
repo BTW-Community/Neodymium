@@ -1,7 +1,7 @@
 package makamys.neodymium.mixin.renderdistance;
 
 
-import btw.world.chunk.ChunkTracker;
+import api.world.ChunkTracker;
 import net.minecraft.src.WorldServer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;

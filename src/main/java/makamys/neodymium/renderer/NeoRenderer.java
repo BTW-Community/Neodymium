@@ -4,6 +4,7 @@ import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
 import makamys.neodymium.ducks.NeodymiumWorldRenderer;
+import makamys.neodymium.lod.LodManager;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.*;
@@ -132,6 +133,9 @@ public class NeoRenderer {
             if (isFirstPass && !Compat.keepRenderListLogic() && !Compat.isFalseTweaksModPresent())
                 updateRenderGlobalStats();
 
+            if (opaquePass && !isShadowPass && !Compat.isOptiFineShadersEnabled())
+                LodManager.render(modelView, projBuf, eyePosX, eyePosY, eyePosZ);
+
             rendered = render(renderPass, alpha);
         }
 
@@ -203,6 +207,11 @@ public class NeoRenderer {
     private static final int REGIONS_TO_SORT_PER_FRAME = 16; // Sort 4 regions per frame
     
     private void sortMeshesIncremental(boolean pass0, boolean pass1) {
+        // Nothing requested this frame. Without this early-out, regions would get flagged as
+        // sorted (needsSort = false) without actually being sorted.
+        if (!pass0 && !pass1)
+            return;
+
         // Collect regions that need sorting, prioritizing by:
         // 1. Regions that have never been sorted (needsSort = true)
         // 2. Regions sorted longest ago
@@ -248,11 +257,18 @@ public class NeoRenderer {
         return shadowPass || wr.isVisible;
     }
 
+    public int frameCount() {
+        return frameCounter;
+    }
+
     private void initIndexBuffers(boolean shadowPass) {
+        boolean lodActive = LodManager.isActive() && !shadowPass;
         loadedRegionsList.clear();
         loadedRegionsList.addAll(loadedRegionsMap.values());
         loadedRegionsList.sort(Comparators.REGION_DISTANCE_COMPARATOR.setOrigin(eyePosX, eyePosY, eyePosZ));
 
+        if (lodActive)
+            LodManager.beginFrameMask();
         for (var mem: mems) {
             mem.piFirst.clear();
             mem.piCount.clear();
@@ -272,11 +288,16 @@ public class NeoRenderer {
                 region.batchFirst = mem.piFirst.position();
                 for (Mesh mesh : region.getSentMeshes()) {
                     WorldRenderer wr = ((ChunkMesh) mesh).wr;
+                    if (lodActive && !neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).interior)
+                        continue; // edge chunk: the LOD terrain covers it
                     if ((shadowPass || wr.isInFrustum) && mesh.visible && isRendererVisible(wr, shadowPass) && shouldRenderMesh(mesh)) {
                         if (mem.piFirst.position() >= mem.piFirst.limit() - 16) {
                             mem.growIndexBuffers();
                         }
                         int meshes = mesh.writeToIndexBuffer(mem.piFirst, mem.piCount, eyePosXTDiv, eyePosYTDiv, eyePosZTDiv, mem.pass);
+                        if (lodActive && meshes > 0)
+                            LodManager.markRealChunkDrawn(mesh.chunkX(), mesh.chunkZ(),
+                                    neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).realComplete);
                         if (shadowPass) {
                             renderedMeshesShadow += meshes;
                         } else {
@@ -301,6 +322,8 @@ public class NeoRenderer {
             mem.piFirst.flip();
             mem.piCount.flip();
         }
+        if (lodActive)
+            LodManager.endFrameMask();
     }
 
     private boolean shouldRenderMesh(Mesh mesh) {
@@ -439,7 +462,12 @@ public class NeoRenderer {
     Matrix4f projMatrix = new Matrix4f();
     Matrix4f mvpMatrix = new Matrix4f();
 
+    /** Debug: don't draw real chunk meshes (to look at the LOD terrain alone). */
+    private static final boolean DEBUG_NO_REAL = Boolean.getBoolean("neodymium.debugNoRealTerrain");
+
     private int render(int pass, double alpha) {
+        if (DEBUG_NO_REAL)
+            return 0;
         var mems = memMap.get(pass);
         if (mems == null)
             return 0;
@@ -457,8 +485,11 @@ public class NeoRenderer {
         }
 
         int u_renderOffset = -1;
+        double camBlockX = Math.floor(eyePosX), camBlockY = Math.floor(eyePosY), camBlockZ = Math.floor(eyePosZ);
         if (!Compat.isOptiFineShadersEnabled()) {
             u_renderOffset = glGetUniformLocation(getShaderProgram(pass), "renderOffset");
+            int u_cameraFrac = glGetUniformLocation(getShaderProgram(pass), "cameraFrac");
+            glUniform3f(u_cameraFrac, (float) (eyePosX - camBlockX), (float) (eyePosY - camBlockY), (float) (eyePosZ - camBlockZ));
         }
 
         var er = Minecraft.getMinecraft().entityRenderer;
@@ -466,9 +497,7 @@ public class NeoRenderer {
 
         var rendered = 0;
         for (var mem: mems) {
-            // Use getCurrentRenderVAO() to get the correct VAO for the current frame
-            // With triple buffering, this ensures we render from the correct VBO
-            glBindVertexArray(mem.getCurrentRenderVAO());
+            glBindVertexArray(mem.VAO);
             int oldLimit = mem.piFirst.limit();
 
             int order = pass == 0 ? 1 : -1;
@@ -488,7 +517,7 @@ public class NeoRenderer {
                     GL11.glPushMatrix();
                     GL11.glTranslatef(offsetX, offsetY, offsetZ);
                 } else {
-                    glUniform3f(u_renderOffset, (float) (region.originX - eyePosX), (float) (region.originY - eyePosY), (float) (region.originZ - eyePosZ));
+                    glUniform3f(u_renderOffset, (float) (region.originX - camBlockX), (float) (region.originY - camBlockY), (float) (region.originZ - camBlockZ));
                 }
 
                 glMultiDrawArrays(mem.drawMode, mem.piFirst, mem.piCount);
@@ -511,13 +540,6 @@ public class NeoRenderer {
         glBindVertexArray(0);
 
         er.disableLightmap(alpha);
-        
-        // Place GPU fences after rendering to track when GPU is done with the data
-        // This prevents CPU from overwriting persistent mapped buffer ranges still in use by GPU
-        for (var mem: mems) {
-            mem.placeFenceForRenderedMeshes();
-        }
-        
         return rendered;
     }
 
@@ -640,25 +662,14 @@ public class NeoRenderer {
         mems.add(mem);
         memMap.computeIfAbsent(pass, p -> new ArrayList<>()).add(mem);
 
-        // Check if we're using triple buffering (3 VAOs + 3 VBOs)
-        if (mem.VAOs[0] != 0) {
-            // Triple buffering: bind each VAO with its corresponding VBO and set up vertex attributes
-            for (int i = 0; i < 3; i++) {
-                glBindVertexArray(mem.VAOs[i]);
-                glBindBuffer(GL_ARRAY_BUFFER, mem.vbos[i]);
-                Neodymium.util.applyVertexAttributes(attributes);
-            }
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-            glBindVertexArray(0);
-        } else {
-            // Fallback: single VAO + single VBO
-            glBindVertexArray(mem.VAO);
-            glBindBuffer(GL_ARRAY_BUFFER, mem.VBO);
-            Neodymium.util.applyVertexAttributes(attributes);
-            glBindBuffer(GL_ARRAY_BUFFER, 0);
-            glBindVertexArray(0);
-        }
-        
+        glBindVertexArray(mem.VAO);
+
+        glBindBuffer(GL_ARRAY_BUFFER, mem.VBO);
+
+        Neodymium.util.applyVertexAttributes(attributes);
+
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(0);
         return mem;
     }
 
@@ -757,6 +768,7 @@ public class NeoRenderer {
         for (var region: loadedRegionsList) {
             region.destroy();
         }
+        LodManager.clearMask();
     }
 
     public void onWorldRendererChanged(WorldRenderer wr, WorldRendererChange change) {
@@ -767,6 +779,8 @@ public class NeoRenderer {
 
         neoChunk.isSectionVisible[y] = change == WorldRendererChange.VISIBLE;
         if (change == WorldRendererChange.DELETED) {
+            neoChunk.builtSections &= ~(1 << y);
+            neoChunk.updateRealComplete();
             removeMesh(neoChunk.chunkMeshes[y]);
             if (neoChunk.chunkMeshes[y] != null) {
                 neoChunk.chunkMeshes[y].destroy();
@@ -786,6 +800,9 @@ public class NeoRenderer {
             NeoChunk neoChunk = getNeoChunk(x, z);
             neoChunk.isSectionVisible[y] = ((NeodymiumWorldRenderer) wr).nd$isDrawn();
             neoChunk.putChunkMeshes(y, ((NeodymiumWorldRenderer) wr).nd$getChunkMeshes(), sort);
+            neoChunk.builtSections |= 1 << y;
+            neoChunk.updateRealComplete();
+            LodManager.markClientChunkDirty(x, z);
         }
     }
 
@@ -839,11 +856,6 @@ public class NeoRenderer {
                     uploadMeshToGPU(cm);
                 }
             }
-        }
-        
-        // Flush all batched uploads after processing this chunk
-        for (var mem : mems) {
-            mem.flushBatchedUploads();
         }
     }
 
@@ -920,6 +932,7 @@ public class NeoRenderer {
             var mem = mems.get(i);
             text.addAll(mem.debugText());
         }
+        text.addAll(LodManager.debugText());
         if (rendererSpeedup > 0) {
             text.add(EnumChatFormatting.YELLOW + "(!) Renderer speedup active");
         }

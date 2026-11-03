@@ -26,3 +26,16 @@ accessible field net/minecraft/src/RenderGlobal sortedWorldRenderers [Lnet/minec
 accessible field net/minecraft/src/PlayerControllerMP netClientHandler Lnet/minecraft/src/NetClientHandler;
 accessible field net/minecraft/src/NetClientHandler doneLoadingTerrain Z
 accessible field net/minecraft/src/GameSettings RENDER_DISTANCES [Ljava/lang/String;
+accessible field net/minecraft/src/ChunkProviderServer currentChunkLoader Lnet/minecraft/src/IChunkLoader;
+accessible field net/minecraft/src/AnvilChunkLoader chunkSaveLocation Ljava/io/File;
+accessible field net/minecraft/src/ChunkProviderGenerate rand Ljava/util/Random;
+accessible field net/minecraft/src/EntityRenderer farPlaneDistance F
+accessible field net/minecraft/src/Minecraft currentServerData Lnet/minecraft/src/ServerData;
+accessible field net/minecraft/src/EntityRenderer lightmapColors [I
+accessible field net/minecraft/src/Minecraft debugFPS I
+accessible field net/minecraft/src/BiomeDecorator treesPerChunk I
+accessible field net/minecraft/src/ChunkCache chunkArray [[Lnet/minecraft/src/Chunk;
+accessible field net/minecraft/src/ChunkCache chunkX I
+accessible field net/minecraft/src/ChunkCache chunkZ I
+accessible field net/minecraft/src/BlockGrass iconGrassSideOverlay Lnet/minecraft/src/Icon;
+accessible field net/minecraft/src/BlockGrass iconSnowSide Lnet/minecraft/src/Icon;

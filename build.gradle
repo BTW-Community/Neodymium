@@ -28,6 +28,12 @@ repositories {
     maven {
         url file('mavenRepo')
     }
+    maven {
+        url = "https://api.modrinth.com/maven"
+    }
+    maven {
+        url 'https://btw-community.github.io/btw-mvn/'
+    }
     mavenCentral() //For fastutil
 }
 
@@ -70,6 +76,8 @@ dependencies {
     implementation group: 'it.unimi.dsi', name: 'fastutil', version: '8.5.12'
 
     implementation 'org.apache.commons:commons-lang3:3.13.0'
+
+    implementation 'com.typesafe:config:1.4.5'
 }
 
 shadowJar {
@@ -108,8 +116,7 @@ java {
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += [
             "-Xlint:unchecked",
-            "-Xlint:deprecation",
-            "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED"
+            "-Xlint:deprecation"
     ]
 }
 jar {
@@ -130,10 +137,39 @@ loom {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+tasks.register('copyBtwJar', Copy) {
+    def depInter = dependencies.create("maven.modrinth:btwce:${project.btw_version}:intermediary")
+    def depDoc = dependencies.create("maven.modrinth:btwce:${project.btw_version}:javadoc")
+    def depMappings = dependencies.create("btw.community:mappings:1.0.3")
+
+    def config = configurations.detachedConfiguration(depInter, depDoc, depMappings)
+    config.transitive = false
+
+    from config
+    into file("build_BTW/tmp/BTW_dev")
+
+    rename { String fileName ->
+        if (fileName.contains("javadoc")) {
+            return "BTW-CE-Intermediary-javadoc.jar"
+        }
+        if (fileName.contains("mappings")) {
+            return "BTW-CE-mappings.jar"
+        }
+        return "BTW-CE-Intermediary.jar"
+    }
+}
+
+// Forward -Dneodymium.* properties (e.g. -Dneodymium.autotest=true) from the Gradle command line to the game JVM.
 tasks.withType(net.fabricmc.loom.task.RunGameTask).configureEach {
-    jvmArgs += [
-            "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED"
-    ]
+    System.properties.each { k, v ->
+        if (k.toString().startsWith("neodymium.")) {
+            jvmArgs "-D${k}=${v}"
+        }
+    }
+    // Window size for screenshots, e.g. -Dneodymium.autotest.width=1600 -Dneodymium.autotest.height=900
+    if (System.getProperty("neodymium.autotest.width") != null) {
+        args "--width", System.getProperty("neodymium.autotest.width"), "--height", System.getProperty("neodymium.autotest.height", "900")
+    }
 }
 
 class BTWJarReplacer implements MinecraftJarProcessor<Spec> {

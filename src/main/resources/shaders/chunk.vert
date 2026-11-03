@@ -20,7 +20,11 @@ uniform vec2 fogStartEnd;
 uniform int fogMode;
 uniform float fogDensity;
 
+// Region origin minus the camera's integer block position (exact), and the camera's fractional position.
+// Splitting it like this makes vertices shared by two regions end up exactly in the same place: with a
+// single float (origin - camera) per region, the rounding differs between regions and leaves cracks.
 uniform vec3 renderOffset;
+uniform vec3 cameraFrac;
 
 out vec2 TexCoord;
 #ifdef RPLE
@@ -42,7 +46,8 @@ out float FogFactor; // -1 means: disable fog
 
 void main()
 {
-    vec4 untransformedPos = (vec4(aPos, 1.0) + vec4(renderOffset.x, renderOffset.y + 0.12, renderOffset.z, 0));
+    vec3 regionPos = aPos + renderOffset;
+    vec4 untransformedPos = vec4(regionPos - cameraFrac + vec3(0.0, 0.12, 0.0), 1.0);
     gl_Position = proj * modelView * untransformedPos;
 	TexCoord = aTexCoord;
 #ifdef RPLE

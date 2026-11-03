@@ -17,6 +17,27 @@ public class NeoChunk {
 	ChunkMesh[] chunkMeshes = new ChunkMesh[32];
 	
 	public boolean[] isSectionVisible = new boolean[16];
+	/**
+	 * All 8 neighbors have block data. Edge chunks have incomplete lighting (light can't propagate in from
+	 * missing neighbors); while LOD terrain is shown, they are left to the LOD instead.
+	 */
+	public boolean interior = true;
+	/** Sections built at least once since they were (re)positioned here. */
+	int builtSections;
+	/** Every section up to the top filled one is built: the real chunk is drawn completely, the LOD can hide. */
+	public boolean realComplete;
+
+	void updateRealComplete() {
+		net.minecraft.src.Chunk c = net.minecraft.src.Minecraft.getMinecraft().theWorld == null ? null
+				: net.minecraft.src.Minecraft.getMinecraft().theWorld.getChunkFromChunkCoords(x, z);
+		if (c == null || c.isEmpty()) {
+			realComplete = false;
+			return;
+		}
+		int top = Math.max(0, Math.min(15, c.getTopFilledSegment() >> 4));
+		int need = (2 << top) - 1;
+		realComplete = (builtSections & need) == need;
+	}
 	
 	NeoRenderer renderer = Neodymium.renderer;
 	
@@ -69,6 +90,13 @@ public class NeoChunk {
 	
 	public void tick() {
         setLOD(2);
+        if (((x + z) & 31) == (Neodymium.renderer.frameCount() & 31) && hasChunkMeshes()) {
+            boolean now = makamys.neodymium.lod.LodManager.hasNeighborData(x, z);
+            if (now != interior) {
+                interior = now;
+                Neodymium.renderer.neoChunkChanged(this);
+            }
+        }
 	}
 	
    public void setLOD(int lod) {

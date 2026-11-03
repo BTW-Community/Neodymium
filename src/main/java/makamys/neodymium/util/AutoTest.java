@@ -1,0 +1,359 @@
+package makamys.neodymium.util;
+
+import makamys.neodymium.Neodymium;
+import makamys.neodymium.config.Config;
+import makamys.neodymium.lod.LodManager;
+import net.minecraft.src.EnumGameType;
+import net.minecraft.src.Minecraft;
+import net.minecraft.src.WorldSettings;
+import net.minecraft.src.WorldType;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GLContext;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
+import java.nio.IntBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.stream.Stream;
+
+/**
+ * Dev-only automated client test. Does nothing unless the JVM is started with
+ * {@code -Dneodymium.autotest=true}.
+ * <p>
+ * Creates a fresh creative world (or reuses it with {@code -Dneodymium.autotest.keepWorld=true}) and
+ * visits at most 3 locations from an elevated viewpoint: spawn, a location {@code hopDistance} blocks
+ * east, and spawn again. At the end of each location it saves a screenshot
+ * ({@code ndautotest-<n>.png}). Every {@link #SAMPLE_TICKS} ticks it writes FPS, heap / direct-buffer /
+ * process-commit / VRAM and Neodymium + LOD stats to stdout and {@code ndautotest.log}, then shuts down.
+ * {@code -Dneodymium.autotest.lod=false} disables LOD rendering for comparison runs.
+ */
+public class AutoTest {
+    public static final boolean ENABLED = Boolean.getBoolean("neodymium.autotest");
+
+    private static final int HOP_DISTANCE = Integer.getInteger("neodymium.autotest.hopDistance", 3000);
+    private static final int RENDER_DISTANCE = Integer.getInteger("neodymium.autotest.renderDistance", -1);
+    private static final int[] DWELL = {
+            Integer.getInteger("neodymium.autotest.dwell0", 800),
+            Integer.getInteger("neodymium.autotest.dwell1", 600),
+            Integer.getInteger("neodymium.autotest.dwell2", 300)};
+    private static final int LOCATIONS = Math.min(3, Integer.getInteger("neodymium.autotest.locations", 3));
+    private static final boolean KEEP_WORLD = Boolean.getBoolean("neodymium.autotest.keepWorld");
+    private static final String LOD = System.getProperty("neodymium.autotest.lod");
+    private static final int VIEW_Y = Integer.getInteger("neodymium.autotest.viewY", 120);
+    private static final String TIME = System.getProperty("neodymium.autotest.time");
+    private static final float PITCH = Float.parseFloat(System.getProperty("neodymium.autotest.pitch", "12"));
+    private static final int SAMPLE_TICKS = 100;
+    /** Flight speed in blocks per second (+x) while at a location, to test chunk streaming. */
+    private static final int SHOT_EVERY = Integer.getInteger("neodymium.autotest.shotEvery", 0);
+    private static final float MOVE_SPEED = Float.parseFloat(System.getProperty("neodymium.autotest.moveSpeed", "0"));
+    private static final String WORLD = "ndautotest";
+
+    private static final int GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048;
+    private static final int GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
+
+    private enum State { MENU, WAIT_PLAYER, AT_LOCATION, DONE }
+
+    private static State state = State.MENU;
+    private static int ticks = 0;
+    private static int stateTicks = 0;
+    private static int location = 0;
+    private static int spawnX, spawnZ;
+    private static boolean finished = false;
+    private static PrintWriter out;
+    private static long startNanos;
+
+    private static long lastFrameNanos, maxFrameNanos;
+    private static int frames, slowFrames;
+
+    /** Called once per frame: frame time statistics, reset at each sample. */
+    public static void onFrame() {
+        long now = System.nanoTime();
+        if (lastFrameNanos != 0) {
+            long dt = now - lastFrameNanos;
+            maxFrameNanos = Math.max(maxFrameNanos, dt);
+            frames++;
+            if (dt > 50_000_000L)
+                slowFrames++;
+        }
+        lastFrameNanos = now;
+    }
+
+    public static void onTick(Minecraft mc) {
+        if (finished)
+            return;
+        ticks++;
+        stateTicks++;
+        try {
+            tick(mc);
+        } catch (Throwable t) {
+            log("EXCEPTION " + t);
+            t.printStackTrace();
+            finish(mc, "exception");
+        }
+    }
+
+    private static void tick(Minecraft mc) {
+        switch (state) {
+            case MENU:
+                if (mc.theWorld == null && ticks > 40) {
+                    open(mc);
+                    if (LOD != null)
+                        Config.lodEnabled = Boolean.parseBoolean(LOD);
+                    if (Boolean.getBoolean("neodymium.autotest.hideGui"))
+                        mc.gameSettings.hideGUI = true;
+                    if (Boolean.getBoolean("neodymium.autotest.ndOff"))
+                        Config.enabled = false;
+                    if (System.getProperty("neodymium.autotest.cullFaces") != null)
+                        Config.cullFaces = Boolean.getBoolean("neodymium.autotest.cullFaces");
+                    if (Integer.getInteger("neodymium.autotest.lodDistance") != null)
+                        Config.lodDistance = Integer.getInteger("neodymium.autotest.lodDistance");
+                    mc.gameSettings.pauseOnLostFocus = false;
+                    mc.gameSettings.clouds = Boolean.getBoolean("neodymium.autotest.clouds");
+                    // Uncapped frame rate, so FPS numbers are comparable.
+                    mc.gameSettings.limitFramerate = 0;
+                    mc.gameSettings.enableVsync = false;
+                    org.lwjgl.opengl.Display.setVSyncEnabled(false);
+                    if (RENDER_DISTANCE >= 0)
+                        mc.gameSettings.renderDistance = RENDER_DISTANCE;
+                    if (!KEEP_WORLD)
+                        deleteWorld(mc);
+                    log("launching world, renderDistance=" + mc.gameSettings.renderDistance + ", lod=" + Config.lodEnabled
+                            + " (distance " + Config.lodDistance + " chunks, quality " + Config.lodQuality + ")");
+                    var settings = new WorldSettings(12345L, EnumGameType.CREATIVE, true, false, WorldType.DEFAULT).enableCommands();
+                    mc.launchIntegratedServer(WORLD, WORLD, settings);
+                    go(State.WAIT_PLAYER);
+                }
+                break;
+            case WAIT_PLAYER:
+                if (mc.thePlayer != null && mc.theWorld != null) {
+                    // BTW randomizes the join position; -Dneodymium.autotest.originX/Z make locations reproducible.
+                    spawnX = Integer.getInteger("neodymium.autotest.originX", (int) Math.floor(mc.thePlayer.posX));
+                    spawnZ = Integer.getInteger("neodymium.autotest.originZ", (int) Math.floor(mc.thePlayer.posZ));
+                    sample(mc, "joined");
+                    if (Boolean.getBoolean("neodymium.autotest.biomeMap"))
+                        biomeMap(mc, spawnX, spawnZ);
+                    teleport(mc, spawnX, spawnZ);
+                    if (TIME != null) {
+                        mc.thePlayer.sendChatMessage("/time set " + TIME);
+                        mc.thePlayer.sendChatMessage("/gamerule doDaylightCycle false");
+                    }
+                    go(State.AT_LOCATION);
+                } else if (stateTicks > 20 * 180) {
+                    finish(mc, "timeout waiting for player");
+                }
+                break;
+            case AT_LOCATION:
+                dismissScreens(mc);
+                keepFlying(mc);
+                if (SHOT_EVERY > 0 && stateTicks % SHOT_EVERY == 0)
+                    screenshot(mc, "ndautotest-" + location + "-" + stateTicks / SHOT_EVERY + ".png");
+                if (MOVE_SPEED > 0 && stateTicks > 40 && mc.thePlayer != null)
+                    mc.thePlayer.setPosition(mc.thePlayer.posX + MOVE_SPEED / 20.0, mc.thePlayer.posY, mc.thePlayer.posZ);
+                if (stateTicks >= DWELL[location]) {
+                    sample(mc, "loc" + location + "-end");
+                    screenshot(mc, "ndautotest-" + location + ".png");
+                    location++;
+                    if (location >= LOCATIONS) {
+                        go(State.DONE);
+                    } else {
+                        if (location == 1)
+                            teleport(mc, spawnX + HOP_DISTANCE, spawnZ);
+                        else
+                            teleport(mc, spawnX, spawnZ);
+                        go(State.AT_LOCATION);
+                    }
+                }
+                break;
+            case DONE:
+                finish(mc, "complete");
+                return;
+        }
+
+        if (state == State.AT_LOCATION && ticks % SAMPLE_TICKS == 0)
+            sample(mc, "loc" + location);
+    }
+
+    /** Writes biomemap.png (+-8192 blocks around the origin, 32 blocks per pixel) and the nearest spot per biome. */
+    private static void biomeMap(Minecraft mc, int ox, int oz) {
+        var server = net.minecraft.server.MinecraftServer.getServer();
+        var wcm = new net.minecraft.src.WorldChunkManager(server.worldServerForDimension(0));
+        int n = 512, step = 32;
+        BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
+        java.util.Map<String, long[]> nearest = new java.util.TreeMap<>();
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                int x = ox + (i - n / 2) * step, z = oz + (j - n / 2) * step;
+                var b = wcm.getBiomeGenAt(x, z);
+                int id = b == null ? 0 : b.biomeID;
+                int rgb = b == null ? 0 : (b.color & 0xFFFFFF);
+                if (rgb == 0)
+                    rgb = (id * 0x9E3779B1) & 0xFFFFFF;
+                img.setRGB(i, j, rgb);
+                String name = b == null ? "null" : b.biomeName + "#" + id;
+                long d = (long) (x - ox) * (x - ox) + (long) (z - oz) * (z - oz);
+                long[] e = nearest.get(name);
+                if (e == null)
+                    nearest.put(name, new long[]{d, x, z, 1});
+                else {
+                    e[3]++;
+                    if (d < e[0]) { e[0] = d; e[1] = x; e[2] = z; }
+                }
+            }
+        }
+        try {
+            ImageIO.write(img, "png", new File(mc.mcDataDir, "biomemap.png"));
+        } catch (IOException e) {
+            log("biome map failed: " + e);
+        }
+        for (var e : nearest.entrySet())
+            log(String.format("BIOME %-28s nearest (%d, %d) dist %.0f, area %d", e.getKey(), e.getValue()[1], e.getValue()[2],
+                    Math.sqrt(e.getValue()[0]), e.getValue()[3]));
+    }
+
+    private static void go(State s) {
+        state = s;
+        stateTicks = 0;
+    }
+
+    private static void teleport(Minecraft mc, int x, int z) {
+        log("teleport -> " + x + ", " + VIEW_Y + ", " + z);
+        mc.thePlayer.sendChatMessage("/tp " + x + " " + VIEW_Y + " " + z);
+    }
+
+    private static void keepFlying(Minecraft mc) {
+        if (mc.thePlayer != null) {
+            mc.thePlayer.capabilities.allowFlying = true;
+            mc.thePlayer.capabilities.isFlying = true;
+            // Look east, slightly down, so far terrain is in view.
+            mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYawHead = -90f;
+            mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = PITCH;
+        }
+    }
+
+    private static void dismissScreens(Minecraft mc) {
+        if (mc.currentScreen != null && mc.theWorld != null) {
+            log("dismissing screen " + mc.currentScreen.getClass().getName());
+            mc.displayGuiScreen(null);
+        }
+    }
+
+    private static void screenshot(Minecraft mc, String name) {
+        try {
+            int w = mc.displayWidth, h = mc.displayHeight;
+            IntBuffer buf = BufferUtils.createIntBuffer(w * h);
+            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+            GL11.glReadBuffer(GL11.GL_BACK);
+            GL11.glReadPixels(0, 0, w, h, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, buf);
+            int[] px = new int[w * h];
+            buf.get(px);
+            BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < h; y++)
+                img.setRGB(0, h - 1 - y, w, 1, px, y * w, w);
+            File f = new File(mc.mcDataDir, name);
+            ImageIO.write(img, "png", f);
+            log("screenshot " + f.getAbsolutePath());
+        } catch (Throwable t) {
+            log("screenshot failed: " + t);
+        }
+    }
+
+    private static void sample(Minecraft mc, String label) {
+        if (MOVE_SPEED <= 0)
+            System.gc();
+        var rt = Runtime.getRuntime();
+        long heap = rt.totalMemory() - rt.freeMemory();
+        long direct = 0;
+        for (var pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {
+            if (pool.getName().equals("direct"))
+                direct = pool.getMemoryUsed();
+        }
+        long commit = -1;
+        var os = ManagementFactory.getOperatingSystemMXBean();
+        if (os instanceof com.sun.management.OperatingSystemMXBean) {
+            commit = ((com.sun.management.OperatingSystemMXBean) os).getCommittedVirtualMemorySize();
+        }
+        long vramUsed = -1;
+        if (GLContext.getCapabilities().GL_NVX_gpu_memory_info) {
+            int total = GL11.glGetInteger(GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX);
+            int avail = GL11.glGetInteger(GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX);
+            vramUsed = (long) (total - avail) * 1024;
+        }
+
+        var sb = new StringBuilder();
+        sb.append(String.format("SAMPLE %-9s t=%4.0fs fps=%d heap=%dMB direct=%dMB commit=%dMB vram=%dMB",
+                label, (System.nanoTime() - startNanos) / 1e9, Minecraft.debugFPS,
+                heap >> 20, direct >> 20, commit >> 20, vramUsed >> 20));
+        if (mc.thePlayer != null)
+            sb.append(String.format(" pos=(%.0f,%.0f,%.0f)", mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ));
+        sb.append(String.format(" frames=%d maxFrame=%.0fms slow=%d", frames, maxFrameNanos / 1e6, slowFrames));
+        frames = slowFrames = 0;
+        maxFrameNanos = 0;
+        if (Neodymium.renderer != null) {
+            for (String line : Neodymium.renderer.getDebugText(false)) {
+                line = line.replaceAll("§.", "");
+                if (line.startsWith("Meshes") || line.startsWith("Rendered"))
+                    sb.append(" | ").append(line);
+            }
+        } else {
+            sb.append(" renderer=null");
+        }
+        for (String line : LodManager.debugText())
+            sb.append("\n        ").append(line);
+        log(sb.toString());
+    }
+
+    private static void finish(Minecraft mc, String reason) {
+        finished = true;
+        log("FINISHED: " + reason);
+        if (out != null) {
+            out.close();
+            out = null;
+        }
+        mc.shutdown();
+    }
+
+    private static void open(Minecraft mc) {
+        startNanos = System.nanoTime();
+        try {
+            out = new PrintWriter(new FileWriter(new File(mc.mcDataDir, "ndautotest.log")), true);
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static void deleteWorld(Minecraft mc) {
+        deleteDir(new File(new File(mc.mcDataDir, "saves"), WORLD).toPath());
+        File[] caches = new File(mc.mcDataDir, "neodymium-lod" + File.separator + "sp").listFiles();
+        if (caches != null)
+            for (File c : caches)
+                if (c.getName().equals(WORLD) || c.getName().startsWith(WORLD + "-"))
+                    deleteDir(c.toPath());
+    }
+
+    private static void deleteDir(Path dir) {
+        if (!Files.exists(dir))
+            return;
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static void log(String msg) {
+        String line = "[ND-AUTOTEST] " + msg;
+        System.out.println(line);
+        if (out != null)
+            out.println(line);
+    }
+}

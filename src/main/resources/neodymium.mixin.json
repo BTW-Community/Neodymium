@@ -14,11 +14,11 @@
     "PlayerUsageSnooperAccessor",
     "ServerConfigurationManagerAccessor",
     "TessellatorAccessor",
-    "renderdistance.ChunkTrackerMixin",
-    "renderdistance.EntityRendererMixin",
-    "renderdistance.GameSettingsMixin",
-    "renderdistance.RenderGlobalMixin",
-    "renderdistance.WorldRendererMixin"
+    "lod.ChunkLodMixin",
+    "lod.GameSettingsLodMixin",
+    "lod.EntityRendererLodMixin",
+    "lod.MinecraftServerLodMixin",
+    "lod.TranslucentEdgeLodMixin"
   ],
   "injectors": {
     "defaultRequire": 1,
