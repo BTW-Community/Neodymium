@@ -68,6 +68,10 @@ public class AutoTest {
     private static final int SWITCH_PACK_TICK = Integer.getInteger("neodymium.autotest.switchPackTick", 300);
     /** Writes the changed settings to the config file. */
     private static final boolean GUI_TEST = Boolean.getBoolean("neodymium.autotest.gui");
+    /** Test only: {@code -Dneodymium.autotest.vanillaViewDistance=true} disables the view distance fix, for comparison. */
+    /** Test only: {@code -Dneodymium.autotest.renderDistanceSwitch=TICK:DISTANCE,...} at the first location. */
+    private static final String RD_SWITCH = System.getProperty("neodymium.autotest.renderDistanceSwitch", "");
+    public static final boolean VANILLA_VIEW_DISTANCE = ENABLED && Boolean.getBoolean("neodymium.autotest.vanillaViewDistance");
     private static final int GUI_TICK = Integer.getInteger("neodymium.autotest.guiTick", 200);
     private static boolean guiTestRunning;
 
@@ -173,6 +177,12 @@ public class AutoTest {
                 }
                 if (SWITCH_PACK != null && location == 0 && stateTicks == SWITCH_PACK_TICK)
                     switchPack(mc, SWITCH_PACK);
+                for (String sw : RD_SWITCH.split(","))
+                    if (location == 0 && sw.contains(":") && stateTicks == Integer.parseInt(sw.split(":")[0].trim())) {
+                        mc.gameSettings.renderDistance = Integer.parseInt(sw.split(":")[1].trim());
+                        mc.renderGlobal.loadRenderers();
+                        log("render distance -> " + mc.gameSettings.renderDistance);
+                    }
                 if (GUI_TEST && location == 0 && stateTicks >= GUI_TICK)
                     guiTest(mc, stateTicks - GUI_TICK);
                 if (!guiTestRunning)
@@ -537,7 +547,45 @@ public class AutoTest {
         }
         for (String line : LodManager.debugText())
             sb.append("\n        ").append(line);
+        if (mc.thePlayer != null && mc.theWorld != null) {
+            int pcx = (int) Math.floor(mc.thePlayer.posX / 16), pcz = (int) Math.floor(mc.thePlayer.posZ / 16);
+            sb.append("\n        client chunks per ring:");
+            for (int d : new int[]{8, 10, 11, 13, 16, 17}) {
+                int have = 0, n = 0;
+                for (int dx = -d; dx <= d; dx++)
+                    for (int dz = -d; dz <= d; dz++)
+                        if (Math.max(Math.abs(dx), Math.abs(dz)) == d) {
+                            n++;
+                            if (!mc.theWorld.getChunkFromChunkCoords(pcx + dx, pcz + dz).isEmpty())
+                                have++;
+                        }
+                sb.append(' ').append(d).append(':').append(have).append('/').append(n);
+            }
+        }
         log(sb.toString());
+    }
+
+    private static int serverTicks;
+
+    /** Server thread: tracker radius, ticking area and spawn cap counts. */
+    public static void onServerTick(net.minecraft.server.MinecraftServer server) {
+        if (++serverTicks % 100 != 0 || server.worldServers == null || server.worldServers[0] == null)
+            return;
+        var world = server.worldServers[0];
+        int loaded = 0, extension = 0, capAll = 0;
+        for (Object o : world.loadedEntityList) {
+            var e = (net.minecraft.src.Entity) o;
+            loaded++;
+            if (IntegratedViewDistance.isExtension(world, (int) Math.floor(e.posX / 16), (int) Math.floor(e.posZ / 16)))
+                extension++;
+            if (e.doesEntityApplyToSpawnCap() && e instanceof net.minecraft.src.EntityAnimal)
+                capAll++;
+        }
+        log(String.format("SERVER radius=%d active chunks=%d loaded chunks=%d entities=%d (extension %d) animal cap count=%d (all loaded: %d) tick=%.1fms",
+                ((ViewDistanceTracker) world.getChunkTracker()).nd$getViewDistance(), world.getActiveChunksCoordsList().size(),
+                world.theChunkProviderServer.getLoadedChunkCount(), loaded, extension,
+                world.countEntitiesThatApplyToSpawnCap(net.minecraft.src.EntityAnimal.class), capAll,
+                java.util.Arrays.stream(server.tickTimeArray).average().orElse(0) / 1e6));
     }
 
     private static void finish(Minecraft mc, String reason) {

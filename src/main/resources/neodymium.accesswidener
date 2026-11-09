@@ -39,3 +39,4 @@ accessible field net/minecraft/src/ChunkCache chunkX I
 accessible field net/minecraft/src/ChunkCache chunkZ I
 accessible field net/minecraft/src/BlockGrass iconGrassSideOverlay Lnet/minecraft/src/Icon;
 accessible field net/minecraft/src/BlockGrass iconSnowSide Lnet/minecraft/src/Icon;
+accessible class api/world/ChunkTrackerEntry

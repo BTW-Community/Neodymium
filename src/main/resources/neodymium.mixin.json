@@ -24,7 +24,10 @@
     "lod.MinecraftServerLodMixin",
     "lod.TranslucentEdgeLodMixin",
     "lod.WorldGenTreesAccessor",
-    "lod.WorldGenHugeTreesAccessor"
+    "lod.WorldGenHugeTreesAccessor",
+    "renderdistance.ChunkTrackerMixin",
+    "renderdistance.ChunkTrackerEntryMixin",
+    "renderdistance.WorldViewDistanceMixin"
   ],
   "injectors": {
     "defaultRequire": 1,
