@@ -7,10 +7,7 @@ import java.util.function.Consumer;
 
 import static makamys.neodymium.lod.LodMath.*;
 
-/**
- * All LOD tiles currently in memory, plus the region bookkeeping used for disk persistence. Client thread
- * only.
- */
+/** Client thread only. */
 public final class LodStore {
     public static final int REGION_LOADING = 0;
     public static final int REGION_LOADED = 1;
@@ -20,7 +17,6 @@ public final class LodStore {
         public final int level, rx, rz;
         public int state = REGION_LOADING;
         public boolean dirty;
-        /** Waiting in the renderer's save queue. */
         public boolean saveQueued;
         public long lastUsedMs;
         public final List<LodTile> tiles = new ArrayList<>();
@@ -35,10 +31,8 @@ public final class LodStore {
 
     public final LongObjMap<LodTile> tiles = new LongObjMap<>(1 << 16);
     public final HashMap<Long, Region> regions = new HashMap<>();
-    /** Called when a region is created and needs to be loaded from disk (or marked loaded). */
     private final Consumer<Region> regionLoader;
 
-    // Scratch for sample pyramids (levels 0..4)
     private final short[][] pyrH = new short[5][];
     private final int[][] pyrC = new int[5][];
     private final int[][] pyrA = new int[5][];
@@ -46,7 +40,6 @@ public final class LodStore {
     private final short[][] pyrS = new short[5][];
     private final short[][] pyrG = new short[5][];
     private final int[][] pyrGC = new int[5][];
-    /** Trunk flags per pyramid cell (levels 0 and 1). */
     private final byte[][] pyrK = new byte[5][];
 
     public LodStore(Consumer<Region> regionLoader) {
@@ -82,10 +75,6 @@ public final class LodStore {
         return t;
     }
 
-    /**
-     * Fills the unknown cells of a new tile from its parent (each parent cell covers 2x2 cells), so a tile
-     * that just came into view looks at least as good as the coarser one it replaces. Samples refine it.
-     */
     public boolean seedFromParent(LodTile t, long now) {
         if (t.level >= MAX_LEVEL)
             return false;
@@ -108,8 +97,7 @@ public final class LodStore {
                     continue;
                 t.setCell(ci, p.height[pi], p.color[pi], p.aux[pi], p.topState[pi], p.sideState[pi], LodTile.KNOWN);
                 t.setGround(ci, p.ground[pi], p.groundColor[pi]);
-                // As good as the parent cell: an exact parent cell is about a stride-2 fill here; a smeared
-                // parent value (stride s up there) is a stride-2s one, so finer fills still replace it.
+                // An exact parent cell counts as a stride-2 fill, a smeared one (stride s) as stride 2s.
                 int ps = p.provStride[pi];
                 t.provStride[ci] = (byte) ((p.flags[pi] & LodTile.CENTER) != 0 ? LodTile.STRIDE_FROM_PARENT
                         : ps == 0 ? 126 : Math.min(126, ps * 2));
@@ -132,17 +120,7 @@ public final class LodStore {
         return r;
     }
 
-    /**
-     * Applies a resolved sample to all tiles of levels {@code >= minLevel}.
-     * <p>
-     * Besides the cells the sample covers exactly, it provisionally fills the not-yet-sampled cells of the
-     * grid block it represents (see {@link #strideOf}), so tiles look complete after a few samples and are
-     * refined as finer samples arrive.
-     *
-     * @param colors ARGB top color per block column (index {@code z << 4 | x})
-     * @param aux    ARGB side color (water: lit sea floor) per block column
-     * @param top    top block state per column, {@code side} side block state
-     */
+    /** Also fills the not-yet-sampled cells of the grid block the sample stands for (see strideOf). */
     public void applySample(LodSample s, int[] colors, int[] aux, short[] top, short[] side, short[] ground, int[] groundColor,
                             int minLevel, long now) {
         buildPyramid(s, colors, aux, top, side, ground, groundColor);
@@ -222,18 +200,13 @@ public final class LodStore {
         }
     }
 
-    /**
-     * The sampling grid: position (a, b) of a {@code max x max} grid belongs to the coarsest power-of-two
-     * grid that contains it. (0, 0) represents the whole grid, (max/2, 0) etc. a quarter, and so on. Data
-     * is requested coarse grids first.
-     */
+    /** Coarsest power-of-two grid containing (a, b): (0, 0) stands for the whole grid, (max/2, 0) for a quarter, ... */
     public static int strideOf(int a, int b, int max) {
         if (a == 0 && b == 0)
             return max;
         return Math.min(max, Integer.lowestOneBit(a | b));
     }
 
-    /** Writes pyramid entry {@code k} of level {@code pl} as exact data of cell {@code ci}. */
     private boolean writeExact(LodTile t, int ci, int pl, int k) {
         byte f = (byte) (LodTile.KNOWN | LodTile.CENTER | pyrK[pl][k]);
         int h = pyrH[pl][k], c = pyrC[pl][k], a = pyrA[pl][k];
@@ -280,7 +253,6 @@ public final class LodStore {
             bumpNeighbors(t);
     }
 
-    /** Invalidates the meshes of tiles whose edge walls depend on this tile, at this and adjacent levels. */
     void bumpNeighbors(LodTile t) {
         int L = t.level;
         bump(L, t.tx - 1, t.tz);
@@ -304,10 +276,6 @@ public final class LodStore {
         }
     }
 
-    /**
-     * Height of the terrain at cell (gx, gz) of the global cell grid of the given level, using the best
-     * data available: the same level, a coarser level, or the lowest of the finer cells. -1 if unknown.
-     */
     public int heightAt(int level, int gx, int gz) {
         LodTile t = tiles.get(tileKey(level, gx >> 4, gz >> 4));
         if (t != null) {
@@ -349,10 +317,7 @@ public final class LodStore {
             n.meshInputVersion++;
     }
 
-    /**
-     * Reduces the 16x16 sample to levels 0..4 (16x16, 8x8, 4x4, 2x2, 1x1). Height 0 = unknown. Colors are
-     * averaged; the block states come from the highest child (what you'd see from afar).
-     */
+    /** Reduces the sample to levels 0..4; height 0 = unknown. */
     private void buildPyramid(LodSample s, int[] colors, int[] aux, short[] top, short[] side, short[] ground, int[] groundColor) {
         for (int i = 0; i < 256; i++) {
             pyrG[0][i] = ground[i];
@@ -364,8 +329,6 @@ public final class LodStore {
             pyrS[0][i] = side[i];
             pyrK[0][i] = s.trunk[i] != 0 ? LodTile.TRUNK : 0;
         }
-        // Trunks survive one reduction: a 2x2 cell with a trunk shows a 1-block trunk, or a full-width one
-        // if most of it is trunk (the 2x2 trunks of huge jungle trees).
         for (int j = 0; j < 8; j++) {
             for (int i = 0; i < 8; i++) {
                 int x0 = 2, x1 = -1, z0 = 2, z1 = -1;
@@ -426,16 +389,14 @@ public final class LodStore {
                         pyrG[l][k] = 0;
                         pyrGC[l][k] = 0;
                     } else {
-                        // Upper median of the children: a cell is only raised (e.g. by tree crowns) if at
-                        // least half of it is, like the real terrain looks from afar. The blocks come from that child.
+                        // Upper median: a cell is only raised (e.g. by crowns) if at least half of it is.
                         int sel = upperMedian(hs, cnt);
                         h[k] = (short) hs[sel];
                         best = ks[sel];
                         c[k] = quantize(0xFF000000 | (r / cnt) << 16 | (g / cnt) << 8 | (b / cnt));
                         // The alpha byte of aux colors is the sea floor's light level (see LodColors.floorColor).
                         a[k] = quantize((aa / cnt) << 24 | (ar / cnt) << 16 | (ag / cnt) << 8 | (ab / cnt));
-                        // Block types: the most common among the children (ties: the selected one), so
-                        // e.g. the log tip of a conifer doesn't make a whole coarse cell look like wood.
+                        // Most common child state, so e.g. a conifer's log tip doesn't make a coarse cell wood.
                         pyrT[l][k] = commonState(pyrT[l - 1], ks, cnt, best);
                         pyrS[l][k] = commonState(pyrS[l - 1], ks, cnt, best);
                         reduceGround(l, i, j, n, pn, h[k]);
@@ -448,7 +409,6 @@ public final class LodStore {
     private final int[] scratchH = new int[4], scratchK = new int[4];
     private final int[] scratchG = new int[4], scratchGK = new int[4];
 
-    /** Ground of a reduced cell: upper median of the children's ground, color from that child. */
     private void reduceGround(int l, int i, int j, int n, int pn, int height) {
         int cnt = 0;
         for (int dj = 0; dj < 2; dj++) {
@@ -496,7 +456,6 @@ public final class LodStore {
         return best;
     }
 
-    /** Index (into hs) of the upper median of the first n entries: the 2nd highest of 3 or 4, else the highest. */
     private static int upperMedian(int[] hs, int n) {
         int first = 0;
         for (int i = 1; i < n; i++)
@@ -511,9 +470,7 @@ public final class LodStore {
         return second;
     }
 
-    /** Quantizing colors lets neighboring cells merge into larger quads. */
-    /** Rounds colors to multiples of 4 (so equal-looking cells merge), to the nearest: no darkening. */
-    /** Rounds the color channels (better compression); the alpha byte carries data and is kept. */
+    /** Rounds the color channels so similar cells merge; the alpha byte carries data and is kept. */
     static int quantize(int argb) {
         int r = Math.min(252, ((argb >> 16 & 255) + 2) & ~3);
         int g = Math.min(252, ((argb >> 8 & 255) + 2) & ~3);
@@ -521,10 +478,7 @@ public final class LodStore {
         return argb & 0xFF000000 | r << 16 | g << 8 | b;
     }
 
-    /**
-     * Merges tiles read from disk into memory. Cells already known in memory win, except that an
-     * authoritative (center) disk value replaces a non-authoritative memory value.
-     */
+    /** Memory wins, except an authoritative (center) disk value over a non-authoritative memory one. */
     public void mergeLoaded(Region r, List<LodRegionIO.TileData> loaded, long now) {
         for (LodRegionIO.TileData d : loaded) {
             LodTile t = tiles.get(tileKey(d.level, d.tx, d.tz));
@@ -561,7 +515,6 @@ public final class LodStore {
         r.state = REGION_LOADED;
     }
 
-    /** Removes a region and all its tiles from memory. */
     public void removeRegion(Region r, Consumer<LodTile> onRemove) {
         for (LodTile t : r.tiles) {
             tiles.remove(t.key);

@@ -7,25 +7,21 @@ import net.minecraft.src.Material;
 import net.minecraft.src.NBTTagCompound;
 import net.minecraft.src.NBTTagList;
 
-/** Extracts {@link LodSample}s from loaded chunks, saved chunk NBT, or raw generator output. */
 public final class LodSampler {
     private LodSampler() {}
 
-    /** Block access for one column: id and metadata at a height. */
     interface Column {
         int id(int y);
 
         int meta(int y);
     }
 
-    /** Whether a block counts as the visible surface of a column (as seen from far away). */
     static boolean isSurface(int id) {
         if (id <= 0 || id >= Block.blocksList.length)
             return false;
         Block b = Block.blocksList[id];
         if (b == null)
             return false;
-        // Grass tufts, flowers, saplings, vines: too small to show from far away (and not solid ground).
         if (b.blockMaterial == Material.plants || b.blockMaterial == Material.vine)
             return false;
         if (Block.lightOpacity[id] > 0 || b.blockMaterial == Material.cactus)
@@ -35,7 +31,6 @@ public final class LodSampler {
         return b.blockMaterial != null && b.blockMaterial.isLiquid();
     }
 
-    /** Leaves and logs: tree parts, which LOD terrain renders as crowns above the ground. */
     static boolean isTree(int id) {
         if (id <= 0 || id >= Block.blocksList.length)
             return false;
@@ -61,7 +56,6 @@ public final class LodSampler {
         return b != null && b.blockMaterial == Material.water;
     }
 
-    /** Scans one column from {@code top} down and fills index {@code i} of the sample. */
     static void scan(LodSample s, int i, Column col, int top) {
         for (int y = top; y >= 0; y--) {
             int id = col.id(y);
@@ -75,8 +69,7 @@ public final class LodSampler {
                 if (below > 0 && !isSurface(below) && !isTree(below))
                     y--;
             }
-            // A snow layer is only (meta + 1) / 8 of a block high: the surface is (about) the top of the block
-            // it lies on, not a full block higher. Layers of more than half a block count as a full block.
+            // A snow layer is (meta + 1) / 8 high: more than half a block counts as a full block.
             int surface = snowLayer ? (Block.snow != null && col.id(y) == Block.snow.blockID ? y : y + 1) + ((meta & 7) >= 4 ? 1 : 0) : y + 1;
             s.height[i] = (short) surface;
             s.block[i] = (short) id;
@@ -88,9 +81,7 @@ public final class LodSampler {
             s.groundMeta[i] = s.meta[i];
             int crown = isTree(id) ? y : (Block.snow != null && id == Block.snow.blockID && y > 0 && isTree(col.id(y - 1)) ? y - 1 : -1);
             if (crown >= 0) {
-                // Below the top crown (its leaves, down to the first gap) comes the "ground" the LOD shows
-                // under it: the next surface, which in dense forests is often a lower crown or a bush,
-                // else the soil. Trunks and branches (logs) don't count.
+                // Ground under the top crown: the next surface (often a lower crown or bush); logs don't count.
                 int gy = crown;
                 while (gy >= 0 && isLeaves(col.id(gy)))
                     gy--;
@@ -111,8 +102,7 @@ public final class LodSampler {
                     if (isLog(col.id(sy + 1)))
                         s.trunk[i] = 1;
                     if (gy - sy > 3) {
-                        // The lower surface is a crown high above the soil. The LOD draws the ground layer
-                        // as solid columns, so that would be a pillar of leaves: show the soil instead.
+                        // A high lower crown would become a pillar of leaves: show the soil instead.
                         s.groundHeight[i] = (short) (sy + 1);
                         s.groundBlock[i] = (short) sid;
                         s.groundMeta[i] = (byte) col.meta(sy);
@@ -121,7 +111,6 @@ public final class LodSampler {
                 }
             }
             if (Block.snow != null && id == Block.snow.blockID && y > 0) {
-                // Snow layer: the block underneath shows on the sides.
                 int under = col.id(y - 1);
                 if (under > 0) {
                     s.sideBlock[i] = (short) under;
@@ -144,7 +133,7 @@ public final class LodSampler {
         }
     }
 
-    /** Samples a loaded chunk. Must be called on the thread that owns the chunk. */
+    /** Must be called on the thread that owns the chunk. */
     public static LodSample sample(Chunk chunk, int source) {
         LodSample s = new LodSample(chunk.xPosition, chunk.zPosition, source);
         int top = chunk.getTopFilledSegment() + 15;
@@ -163,10 +152,7 @@ public final class LodSampler {
         return s;
     }
 
-    /**
-     * Samples raw generator output ({@code ChunkProviderGenerate.generateTerrain} +
-     * {@code replaceBlocksForBiome} layout: {@code x << 11 | z << 7 | y}, 128 high).
-     */
+    /** Raw generator layout: x << 11 | z << 7 | y, 128 high. */
     public static LodSample sampleRaw(int cx, int cz, short[] blocks, byte[] metas, byte[] biomeIds, int source) {
         LodSample s = new LodSample(cx, cz, source);
         int height = blocks.length / 256;
@@ -184,7 +170,6 @@ public final class LodSampler {
         return s;
     }
 
-    /** Samples a chunk from its saved Anvil NBT ("Level" compound), without constructing a Chunk. */
     public static LodSample sampleNBT(NBTTagCompound level, int cx, int cz, int source) {
         NBTTagList sections = level.getTagList("Sections");
         byte[][] blocks = new byte[16][];

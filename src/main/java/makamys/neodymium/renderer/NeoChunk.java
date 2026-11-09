@@ -20,14 +20,9 @@ public class NeoChunk {
 	ChunkMesh[] chunkMeshes = new ChunkMesh[32];
 	
 	public boolean[] isSectionVisible = new boolean[16];
-	/**
-	 * All 8 neighbors have block data. Edge chunks have incomplete lighting (light can't propagate in from
-	 * missing neighbors); while LOD terrain is shown, they are left to the LOD instead.
-	 */
+	/** All 8 neighbors have block data (edge chunks have unsettled lighting; the LOD covers them). */
 	public boolean interior = true;
-	/** Sections built at least once since they were (re)positioned here. */
 	int builtSections;
-	/** Every section up to the top filled one is built: the real chunk is drawn completely, the LOD can hide. */
 	public boolean realComplete;
 
 	void updateRealComplete() {

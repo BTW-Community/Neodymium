@@ -12,12 +12,7 @@ import java.util.List;
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL33.*;
 
-/**
- * Frame spike logger (client thread), for automated tests only ({@link AutoTest}):
- * every frame slower than 40 ms is logged with the time the LOD code spent in each phase during it, and GC
- * time; frames the GPU took that long for are logged with where the GPU time went (between timestamp marks)
- * and the GPU traffic of that frame.
- */
+/** AutoTest only: logs slow frames with per-phase CPU and GPU times. */
 public final class LodProf {
     public static final boolean ENABLED = AutoTest.ENABLED;
     private static final long SPIKE_NS = 40_000_000L;
@@ -33,12 +28,10 @@ public final class LodProf {
     private static long frameNo;
     private static List<GarbageCollectorMXBean> gcs;
 
-    // Per-frame GPU traffic counters.
     public static final int C_LOD_UPLOAD = 0, C_LOD_PAGES = 1, C_REAL_UPLOAD = 2, C_REAL_MOVE = 3, C_REAL_UPLOADS = 4;
     private static final String[] C_NAMES = {"lodUploadKB", "lodPages", "realUploadKB", "realMoveKB", "realUploads"};
     private static final long[] counters = new long[C_NAMES.length];
 
-    // GPU timestamps: mark 0 at frame start, the others placed in the renderer. Read a few frames late.
     public static final int M_LOD_START = 1, M_LOD_END = 2, M_REAL0_END = 3, M_REAL1_END = 4;
     private static final int MARKS = 5;
     private static final String[] SEGMENTS = {"preLod", "lod", "real0", "toReal1End", "rest"};
@@ -72,7 +65,6 @@ public final class LodProf {
     private static final long[] windowNs = new long[NAMES.length];
     private static long windowFrames;
 
-    /** Average main-thread time per frame of each phase since the last call (for AutoTest's periodic samples). */
     public static String takeWindow() {
         StringBuilder sb = new StringBuilder("LOD main thread per frame:");
         long frames = Math.max(1, windowFrames);
@@ -89,7 +81,6 @@ public final class LodProf {
             counters[c] += n;
     }
 
-    /** Records a GPU timestamp for this frame (GL thread). */
     public static void gpuMark(int mark) {
         if (!ENABLED || queries == null || gpuDisabled)
             return;
@@ -101,7 +92,6 @@ public final class LodProf {
         issued[s][mark] = true;
     }
 
-    /** Called at the start of every frame: logs the previous frame if it was slow. */
     public static void frame() {
         if (!ENABLED)
             return;
@@ -119,7 +109,7 @@ public final class LodProf {
             long lod = 0;
             for (int i = 0; i < NAMES.length; i++) {
                 if (i == SAMPLE || i == APPLY || i == UPLOAD || i == DRAW || i == COLORS || i >= PREDRAW)
-                    continue; // nested in other phases
+                    continue;
                 lod += ns[i];
             }
             sb.append(String.format("[Neodymium LOD] slow frame %.1f ms (frame %d, ended %s): lod %.1f ms, gc %d ms (%d)", dt / 1e6,
@@ -145,7 +135,6 @@ public final class LodProf {
         frameNo++;
     }
 
-    /** Reads finished timestamps (in frame order), then starts this frame's slot with its first mark. */
     private static void gpuFrame() {
         if (queries == null) {
             if (!GLContext.getCapabilities().OpenGL33) {
@@ -159,7 +148,6 @@ public final class LodProf {
             Arrays.fill(slotFrame, -1);
             nextToRead = frameNo;
         }
-        // The counters gathered since the last call belong to the previous frame.
         if (frameNo > 0) {
             int ps = (int) ((frameNo - 1) % RING);
             if (slotFrame[ps] == frameNo - 1)

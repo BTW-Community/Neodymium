@@ -10,7 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Tells the LOD system when the client receives chunk data. */
 @Mixin(Chunk.class)
 public class ChunkLodMixin {
     @Shadow public World worldObj;

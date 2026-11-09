@@ -10,7 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Adds the "Neodymium..." button to Video Settings. */
 @Mixin(GuiVideoSettings.class)
 public abstract class MixinGuiVideoSettings extends GuiScreen {
     @Inject(method = "initGui", at = @At("TAIL"))

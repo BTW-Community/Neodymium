@@ -73,21 +73,16 @@ public class Config extends BTWAddon {
     @ConfigBoolean(cat="debug", def=false, com="Enable building of vanilla chunk meshes. Makes it possible to switch to the vanilla renderer on the fly, at the cost of reducing chunk update performance. Also fixes compatibility with Factorization (see issue #49).\nCompatibility note: Not compatible with FalseTweaks, so enabling this will have no effect if FalseTweaks is present.")
     public static boolean enableVanillaChunkMeshes;
     
-    // --- Level of detail (LOD) rendering of distant terrain ---
     public static boolean lodEnabled = true;
     public static int lodDistance = 256;
     public static int lodQuality = 64;
     public static boolean lodGenerate = true;
     public static int lodGenBudgetMs = 20;
     public static boolean lodDiskCache = true;
-    /** GPU memory for LOD terrain in MB, 0 = automatic (from the graphics card's memory where it can be detected). */
     public static int lodGpuMemoryMb = 0;
-    /** Background threads generating LOD terrain, 0 = automatic (read by the generator threads). */
     public static volatile int lodThreads = 0;
-    /** How much of each frame LOD loading may use: 0 smooth, 1 balanced, 2 fast. */
     public static int lodLoadingSpeed = 1;
 
-    /** BTW's config, for writing changed settings back (see {@link #save}). */
     private static AddonConfig addonConfig;
 
     private static Map<String, Map<String, String>> config;
@@ -208,10 +203,7 @@ public class Config extends BTWAddon {
         lodLoadingSpeed = config.getInt("lodLoadingSpeed");
     }
 
-    /**
-     * Writes settings changed in game to the config file, as {@code key=value} lines (like editing the file by
-     * hand, so comments and everything else stay as they are). BTW's config API has no setters.
-     */
+    /** BTW's AddonConfig has no setters: rewrites the key=value lines, keeping the rest of the file. */
     public static void save(Map<String, String> changes) {
         if (changes.isEmpty() || addonConfig == null)
             return;

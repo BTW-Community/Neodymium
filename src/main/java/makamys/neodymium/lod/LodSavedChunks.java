@@ -11,29 +11,20 @@ import java.util.Map;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 
-/**
- * Reads chunks from a world's Anvil region files, read-only and independently of the game's
- * {@code RegionFileCache}. That cache is shared with the server and closes all its files whenever 256 are
- * open: LOD terrain reads from thousands of region files, so going through it made the server reopen its
- * region files (under the cache's global lock) over and over, which stalled server ticks.
- * <p>
- * Used by the single LOD IO thread only. The server may write a region file while it is read here; a chunk
- * read at that moment can come out torn, which shows up as a decoding error (the caller treats it as missing).
- */
+// Reads region files without RegionFileCache: it is shared with the server and closes everything at 256 open
+// files, which stalled server ticks. IO thread only; a torn read fails to decode and counts as missing.
 final class LodSavedChunks implements Closeable {
     private static final int MAX_OPEN = 32;
     private static final long MISSING_RECHECK_MS = 30_000;
 
     private final File regionDir;
     private final LinkedHashMap<Long, RandomAccessFile> open = new LinkedHashMap<>(64, 0.75f, true);
-    /** Region files that didn't exist, and when that was checked. */
     private final HashMap<Long, Long> missing = new HashMap<>();
 
     LodSavedChunks(File saveDir) {
         this.regionDir = new File(saveDir, "region");
     }
 
-    /** The chunk's root NBT compound, or null if it isn't saved. */
     NBTTagCompound read(int cx, int cz) throws IOException {
         RandomAccessFile f = file(cx >> 5, cz >> 5);
         if (f == null)

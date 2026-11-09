@@ -6,13 +6,8 @@ import java.util.TreeSet;
 import makamys.neodymium.mixin.GuiButtonAccessor;
 import net.minecraft.src.GuiButton;
 
-/**
- * Places the "Neodymium..." button in Video Settings where it doesn't collide with the buttons that are there
- * (vanilla's, BTW's or other mods'): a free cell of the two-column options grid, else beside "Done", else the
- * top right corner.
- */
+/** A free cell of the options grid, else beside "Done", else the top right corner. */
 public final class SettingsButton {
-    /** Unlikely to be used by anyone else ("ND"). */
     public static final int ID = 0x4E44;
     private static final String LABEL = "Neodymium...";
     private static final int DONE = 200, ROW = 24;
@@ -36,7 +31,6 @@ public final class SettingsButton {
                 rows.add(b.yPosition);
         }
         int limit = done != null ? done.yPosition - 2 : height - 4;
-        // The rows of the options grid, and the row after them (vanilla's grid if there are no options)
         if (rows.isEmpty())
             rows.add(height / 7);
         rows.add(rows.last() + ROW);
@@ -47,7 +41,6 @@ public final class SettingsButton {
                 if (isFree(buttons, null, x, y, 150, 20))
                     return new GuiButton(ID, x, y, 150, 20, LABEL);
         }
-        // Share the row of "Done": it moves to the right half
         if (done != null && isFree(buttons, done, left, done.yPosition, 310, 20)) {
             buttons.set(buttons.indexOf(done), new GuiButton(DONE, right, done.yPosition, 150, 20, done.displayString));
             return new GuiButton(ID, left, done.yPosition, 150, 20, LABEL);

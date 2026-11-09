@@ -7,10 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * The old render distance experiment allowed values 4 and 5 ("ultrafar", "veryfar"), which break vanilla's
- * renderer now that far terrain is handled by LOD rendering. Clamp them back to "far".
- */
+/** Render distances 4 and 5 from the old experiment break vanilla's renderer: clamp to far. */
 @Mixin(GameSettings.class)
 public class GameSettingsLodMixin {
     @Shadow public int renderDistance;

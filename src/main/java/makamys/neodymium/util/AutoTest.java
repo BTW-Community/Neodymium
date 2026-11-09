@@ -42,17 +42,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
-/**
- * Dev-only automated client test. Does nothing unless the JVM is started with
- * {@code -Dneodymium.autotest=true}.
- * <p>
- * Creates a fresh creative world (or reuses it with {@code -Dneodymium.autotest.keepWorld=true}) and
- * visits at most 3 locations from an elevated viewpoint: spawn, a location {@code hopDistance} blocks
- * east, and spawn again. At the end of each location it saves a screenshot
- * ({@code ndautotest-<n>.png}). Every {@link #SAMPLE_TICKS} ticks it writes FPS, heap / direct-buffer /
- * process-commit / VRAM and Neodymium + LOD stats to stdout and {@code ndautotest.log}, then shuts down.
- * {@code -Dneodymium.autotest.lod=false} disables LOD rendering for comparison runs.
- */
+/** Dev-only automated client test, enabled with -Dneodymium.autotest=true. */
 public class AutoTest {
     public static final boolean ENABLED = Boolean.getBoolean("neodymium.autotest");
 
@@ -69,28 +59,14 @@ public class AutoTest {
     private static final String TIME = System.getProperty("neodymium.autotest.time");
     private static final float PITCH = Float.parseFloat(System.getProperty("neodymium.autotest.pitch", "12"));
     private static final int SAMPLE_TICKS = 100;
-    /** Flight speed in blocks per second (+x) while at a location, to test chunk streaming. */
     private static final int SHOT_EVERY = Integer.getInteger("neodymium.autotest.shotEvery", 0);
     private static final float MOVE_SPEED = Float.parseFloat(System.getProperty("neodymium.autotest.moveSpeed", "0"));
     private static final String WORLD = "ndautotest";
-    /**
-     * {@code -Dneodymium.autotest.wiggle=true}: while flying, spin the camera (yaw), swing it between looking
-     * up and down (pitch), and move up and down between y 80 and 220, like a player looking around quickly.
-     */
     private static final boolean WIGGLE = Boolean.getBoolean("neodymium.autotest.wiggle");
-    /** {@code -Dneodymium.autotest.treeStats=x,z;...}: compare real and LOD stand-in trees around these spots. */
     private static final String TREE_STATS = System.getProperty("neodymium.autotest.treeStats");
-    /**
-     * {@code -Dneodymium.autotest.switchPack=default|<part of a pack name>}: switch the resource pack after
-     * {@code neodymium.autotest.switchPackTick} (default 300) ticks at the first location.
-     */
     private static final String SWITCH_PACK = System.getProperty("neodymium.autotest.switchPack");
     private static final int SWITCH_PACK_TICK = Integer.getInteger("neodymium.autotest.switchPackTick", 300);
-    /**
-     * {@code -Dneodymium.autotest.gui=true}: at the first location (from tick {@code neodymium.autotest.guiTick},
-     * default 200), go through the settings screens: screenshots, a few changes, renderer off and on, clearing
-     * the LOD cache. Note: it writes the changed settings to the config file.
-     */
+    /** Writes the changed settings to the config file. */
     private static final boolean GUI_TEST = Boolean.getBoolean("neodymium.autotest.gui");
     private static final int GUI_TICK = Integer.getInteger("neodymium.autotest.guiTick", 200);
     private static boolean guiTestRunning;
@@ -112,7 +88,6 @@ public class AutoTest {
     private static long lastFrameNanos, maxFrameNanos;
     private static int frames, slowFrames;
 
-    /** Called once per frame: frame time statistics, reset at each sample. */
     public static void onFrame() {
         long now = System.nanoTime();
         if (lastFrameNanos != 0) {
@@ -156,7 +131,6 @@ public class AutoTest {
                         Config.lodDistance = Integer.getInteger("neodymium.autotest.lodDistance");
                     mc.gameSettings.pauseOnLostFocus = false;
                     mc.gameSettings.clouds = Boolean.getBoolean("neodymium.autotest.clouds");
-                    // Uncapped frame rate, so FPS numbers are comparable.
                     mc.gameSettings.limitFramerate = 0;
                     mc.gameSettings.enableVsync = false;
                     Display.setVSyncEnabled(false);
@@ -173,7 +147,7 @@ public class AutoTest {
                 break;
             case WAIT_PLAYER:
                 if (mc.thePlayer != null && mc.theWorld != null) {
-                    // BTW randomizes the join position; -Dneodymium.autotest.originX/Z make locations reproducible.
+                    // BTW randomizes the join position.
                     spawnX = Integer.getInteger("neodymium.autotest.originX", (int) Math.floor(mc.thePlayer.posX));
                     spawnZ = Integer.getInteger("neodymium.autotest.originZ", (int) Math.floor(mc.thePlayer.posZ));
                     sample(mc, "joined");
@@ -191,7 +165,6 @@ public class AutoTest {
                 break;
             case AT_LOCATION:
                 if (stateTicks == 60 && TREE_STATS != null) {
-                    // -Dneodymium.autotest.treeStats=x,z;x,z;... (block coordinates of 16x16 chunk areas)
                     for (String p : TREE_STATS.split(";")) {
                         String[] xz = p.split(",");
                         LodGenerator.treeStatsRequests.add(new int[]{
@@ -237,7 +210,6 @@ public class AutoTest {
             sample(mc, "loc" + location);
     }
 
-    /** Writes biomemap.png (+-8192 blocks around the origin, 32 blocks per pixel) and the nearest spot per biome. */
     private static void biomeMap(Minecraft mc, int ox, int oz) {
         var server = MinecraftServer.getServer();
         var wcm = new WorldChunkManager(server.worldServerForDimension(0));
@@ -274,7 +246,6 @@ public class AutoTest {
                     Math.sqrt(e.getValue()[0]), e.getValue()[3]));
     }
 
-    /** {@code -Dneodymium.autotest.waterDebug=true}: the water column under the player, real vs LOD inputs. */
     private static void waterDebug(Minecraft mc) {
         var w = mc.theWorld;
         int x = (int) Math.floor(mc.thePlayer.posX), z = (int) Math.floor(mc.thePlayer.posZ);
@@ -334,14 +305,12 @@ public class AutoTest {
             mc.thePlayer.capabilities.isFlying = true;
             if (WIGGLE && state == State.AT_LOCATION && stateTicks > 40) {
                 double s = stateTicks / 20.0;
-                // 150 degrees per second around, and between 50 degrees up and 70 down every 3 seconds.
                 mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYaw;
                 mc.thePlayer.prevRotationPitch = mc.thePlayer.rotationPitch;
                 mc.thePlayer.rotationYaw = mc.thePlayer.rotationYawHead = (float) (-90 + 150 * s);
                 mc.thePlayer.rotationPitch = (float) (10 + 60 * Math.sin(s * 2 * Math.PI / 3.0));
                 return;
             }
-            // Look east, slightly down, so far terrain is in view.
             mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYawHead = -90f;
             mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = PITCH;
         }
@@ -448,7 +417,6 @@ public class AutoTest {
         }
     }
 
-    /** Clicks the first button whose label starts with {@code label}. */
     private static void press(Minecraft mc, String label) {
         try {
             for (var b : buttons(mc)) {
@@ -466,7 +434,6 @@ public class AutoTest {
         }
     }
 
-    /** Drags the slider whose label starts with {@code label} to a position (0..1). */
     private static void slide(Minecraft mc, String label, float pos) {
         try {
             for (var b : buttons(mc)) {
@@ -594,7 +561,6 @@ public class AutoTest {
         mc.shutdown();
     }
 
-    /** {@code -Dneodymium.autotest.jfr=<file>}: record a Java Flight Recording (CPU samples every 2 ms) of the run. */
     private static final String JFR = System.getProperty("neodymium.autotest.jfr");
     private static Recording recording;
 

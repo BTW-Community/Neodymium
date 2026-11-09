@@ -7,7 +7,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Runs the LOD terrain generator at the end of each (integrated) server tick. */
 @Mixin(MinecraftServer.class)
 public class MinecraftServerLodMixin {
     private long nd$tickStart;

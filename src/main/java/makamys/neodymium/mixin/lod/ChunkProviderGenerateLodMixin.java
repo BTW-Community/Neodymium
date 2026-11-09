@@ -9,10 +9,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/**
- * The LOD generator threads give their terrain generators their own biome source: the world's isn't
- * thread-safe. Generators without one (the game's own) use the world's, as before.
- */
+/** The world's biome source isn't thread-safe: LOD generator threads give theirs their own. */
 @Mixin(ChunkProviderGenerate.class)
 public class ChunkProviderGenerateLodMixin implements LodBiomeSource {
     @Unique

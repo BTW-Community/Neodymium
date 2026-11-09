@@ -12,23 +12,14 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
-/**
- * Produces LOD samples for terrain nobody has explored yet. Only the terrain shape and biome surface blocks
- * are generated (decoration is approximated by {@link LodDecorator}): no caves, structures or Chunk objects,
- * and nothing is saved or added to the world.
- * <p>
- * For the default world generator this runs on background threads of its own, with their own generator and
- * biome source instances (the biome layers' int cache is made per-thread by {@code IntCacheMixin}), at low
- * priority: it costs neither server ticks nor frames. Other generators run on the integrated server thread,
- * in the idle part of its ticks.
- */
+// Samples (terrain and surface only) for unexplored terrain: default worlds on low-priority worker threads,
+// other world types in the idle part of server ticks.
 public final class LodGenerator {
     private static final ConcurrentLinkedQueue<long[]> queue = new ConcurrentLinkedQueue<>();
     static final AtomicInteger queued = new AtomicInteger();
     static final AtomicLong generated = new AtomicLong();
     static final AtomicLong generationNanos = new AtomicLong();
 
-    /** Requests from older sessions are dropped. */
     static volatile int epoch;
     static volatile int dimension;
     static volatile LodManager target;
@@ -40,13 +31,10 @@ public final class LodGenerator {
     private static final byte[] metas = new byte[32768];
     private static final byte[] biomeIds = new byte[256];
     private static BiomeGenBase[] biomeBuf;
-    /** Smoothed time to generate one chunk (server thread). */
     private static double avgChunkNanos = 2_000_000;
 
-    /** The world the worker threads generate for; null when the server thread has to do it. */
     private static volatile WorldServer workerWorld;
     private static final Semaphore available = new Semaphore(0);
-    /** Worker threads started so far; those beyond the current {@link #workerCount} wait. */
     private static int workersStarted;
 
     private LodGenerator() {}
@@ -57,10 +45,6 @@ public final class LodGenerator {
         available.release();
     }
 
-    /**
-     * As configured, or else: one thread each is left to the JVM, the client and the server; the rest (at most 4)
-     * generate. They run at the lowest priority, so they only use time the game doesn't.
-     */
     public static int workerCount() {
         if (AutoTest.ENABLED && Integer.getInteger("neodymium.autotest.genThreads") != null)
             return Integer.getInteger("neodymium.autotest.genThreads");
@@ -74,7 +58,6 @@ public final class LodGenerator {
         return Math.max(1, Math.min(4, cores - 3));
     }
 
-    /** Starts workers up to the configured count (if workers are in use). Fewer: the extra ones wait. */
     public static synchronized void applyWorkerCount() {
         if (workersStarted > 0)
             startWorkers();
@@ -91,7 +74,6 @@ public final class LodGenerator {
         }
     }
 
-    /** Per worker thread: its own generator and biome source for the current world. */
     private static final class Worker {
         WorldServer world;
         ChunkProviderGenerate gen;
@@ -107,7 +89,7 @@ public final class LodGenerator {
         while (true) {
             try {
                 while (index >= workerCount())
-                    Thread.sleep(500); // fewer threads configured now
+                    Thread.sleep(500);
                 available.acquire();
             } catch (InterruptedException e) {
                 return;
@@ -121,7 +103,6 @@ public final class LodGenerator {
             int currentEpoch = epoch;
             if (t == null || world == null || (int) req[1] != currentEpoch) {
                 if (world == null && t != null && (int) req[1] == currentEpoch) {
-                    // The server thread generates for this world after all: hand the request back.
                     queued.incrementAndGet();
                     queue.add(req);
                 }
@@ -169,11 +150,6 @@ public final class LodGenerator {
         epoch = newEpoch;
     }
 
-    /**
-     * Called at the end of every server tick. Uses the idle part of the tick (keeping the whole tick
-     * under ~40 of its 50 ms), at most {@code lodGenBudgetMs}.
-     */
-    /** Test only ({@link AutoTest}): areas to compare real and stand-in trees in. */
     public static final ConcurrentLinkedQueue<int[]> treeStatsRequests = new ConcurrentLinkedQueue<>();
 
     public static void onServerTick(MinecraftServer server, long tickStartNanos) {
@@ -212,7 +188,6 @@ public final class LodGenerator {
             generator = null;
             fastGenerator = null;
             ensureGenerator(world);
-            // The default generator runs on the worker threads; others stay on this thread.
             boolean workers = fastGenerator != null && world.getWorldChunkManager().getClass() == WorldChunkManager.class
                     && workerCount() > 0;
             workerWorld = workers ? world : null;
@@ -224,8 +199,7 @@ public final class LodGenerator {
         if (workerWorld == world)
             return;
         long start = System.nanoTime();
-        // Only the idle part of the tick: the whole tick stays under ~35 of its 50 ms, and a chunk is only
-        // started if one usually fits in what is left (a tick over 50 ms makes the server fall behind).
+        // Idle part of the tick only: keep it under ~35 ms (over 50 ms the server falls behind).
         long idle = 35_000_000L - (start - tickStartNanos);
         long budget = Math.min(Math.max(0, Config.lodGenBudgetMs) * 1_000_000L, Math.max(1_000_000L, idle));
         int currentEpoch = epoch;
@@ -258,11 +232,6 @@ public final class LodGenerator {
             queued.decrementAndGet();
     }
 
-    /**
-     * Test only: generates and populates an n x n chunk area around (cx, cz) for real, and compares its tree
-     * crowns per biome with the LOD's stand-in (terrain + {@link LodDecorator}): share of columns under a
-     * crown, mean crown top above the ground, and share of crowns 12+ blocks high.
-     */
     private static void treeStats(WorldServer world, int cx0, int cz0, int n) {
         ensureGenerator(world);
         if (fastGenerator == null)
@@ -273,7 +242,7 @@ public final class LodGenerator {
             for (int cx = cx0 - n / 2; cx < cx0 + n / 2; cx++)
                 for (int dz = 0; dz <= 1; dz++)
                     for (int dx = 0; dx <= 1; dx++)
-                        world.getChunkFromChunkCoords(cx + dx, cz + dz); // loads, generates and populates
+                        world.getChunkFromChunkCoords(cx + dx, cz + dz);
         for (int cz = cz0 - n / 2; cz < cz0 + n / 2; cz++) {
             for (int cx = cx0 - n / 2; cx < cx0 + n / 2; cx++) {
                 LodSample real = LodSampler.sample(world.getChunkFromChunkCoords(cx, cz), LodSample.SOURCE_GENERATED);
@@ -319,7 +288,6 @@ public final class LodGenerator {
 
     private static LodSample sample(WorldServer world, int cx, int cz) {
         if (world.theChunkProviderServer.chunkExists(cx, cz)) {
-            // Already loaded on the server: use the real thing.
             return LodSampler.sample(world.getChunkFromChunkCoords(cx, cz), LodSample.SOURCE_GENERATED);
         }
         ensureGenerator(world);
@@ -336,7 +304,6 @@ public final class LodGenerator {
             LodDecorator.decorate(s);
             return s;
         }
-        // Other world types (e.g. flat): generate a throwaway chunk with the world's own generator type.
         Chunk c = generator.provideChunk(cx, cz);
         LodSample s = LodSampler.sample(c, LodSample.SOURCE_GENERATED);
         LodDecorator.decorate(s);
@@ -348,7 +315,7 @@ public final class LodGenerator {
             return;
         IChunkProvider p = world.provider.createChunkGenerator();
         if (p != null && p.getClass() == ChunkProviderGenerate.class) {
-            // Separate instance without map features: no structure bookkeeping that would grow forever.
+            // No map features: their structure bookkeeping would grow forever.
             fastGenerator = new ChunkProviderGenerate(world, world.getSeed(), false);
         } else {
             generator = p;

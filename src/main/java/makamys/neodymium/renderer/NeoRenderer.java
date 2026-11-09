@@ -214,8 +214,7 @@ public class NeoRenderer {
     private static final int REGIONS_TO_SORT_PER_FRAME = 16; // Sort 4 regions per frame
     
     private void sortMeshesIncremental(boolean pass0, boolean pass1) {
-        // Nothing requested this frame. Without this early-out, regions would get flagged as
-        // sorted (needsSort = false) without actually being sorted.
+        // Without this, regions would be flagged as sorted without being sorted.
         if (!pass0 && !pass1)
             return;
 
@@ -471,7 +470,6 @@ public class NeoRenderer {
     Matrix4f projMatrix = new Matrix4f();
     Matrix4f mvpMatrix = new Matrix4f();
 
-    /** Debug: don't draw real chunk meshes (to look at the LOD terrain alone). */
     private static final boolean DEBUG_NO_REAL = Boolean.getBoolean("neodymium.debugNoRealTerrain");
 
     private int render(int pass, double alpha) {

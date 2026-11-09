@@ -7,11 +7,10 @@ in vec3 APos;
 in float ViewDepth;
 
 uniform vec4 fogColor;
-// 1 where a real (full detail) chunk mesh exists. Indexed by chunk coordinate mod 256.
+// 1 where a real chunk mesh exists (chunk coordinate mod 256).
 uniform sampler2D mask;
 uniform ivec2 anchorChunk;
 uniform ivec2 camChunk;
-// The real terrain's far clipping plane (view depth): real chunks are not visible past it.
 uniform float realFar;
 // The block texture atlas, and per icon: rect (row 0), effective average (row 1), opaque average (row 2).
 uniform sampler2D atlas;
@@ -24,7 +23,7 @@ const float HOLE_BRIGHTNESS = 0.55;
 void main()
 {
     bool water = (Info & (1u << 18)) != 0u;
-    // Texture coordinates and their derivatives first (derivatives must not be taken after a discard).
+    // Derivatives first: they must not be taken after a discard.
     uint axis = (Info >> 16) & 3u;
     vec2 p = axis == 0u ? APos.xz : (axis == 1u ? vec2(APos.z, -APos.y) : vec2(APos.x, -APos.y));
     vec2 gx = dFdx(p), gy = dFdy(p);
@@ -34,9 +33,8 @@ void main()
 
     vec3 col;
     if (masked) {
-        // Real terrain is drawn here (this frame), so the LOD terrain isn't. Only under water keep the
-        // lit sea floor: the real translucent water is blended over it, and the real sea floor is often
-        // not drawn (sections behind the water surface get occlusion culled).
+        // Real terrain covers this. Under water keep the sea floor: real water is blended over it, and the real
+        // floor is often occlusion culled.
         if (!water)
             discard;
         col = Aux.rgb;
@@ -44,9 +42,7 @@ void main()
         col = Color.rgb;
         int icon = int(Info & 0xFFFFu);
         if (icon > 0) {
-            // The real block texture, applied as detail on top of the averaged color.
             float texelsPerPixel = max(length(gx), length(gy)) * 16.0;
-            // Where a pixel covers many texels, the texture averages out (as with mipmaps).
             float w = 1.0 - smoothstep(3.0, 12.0, texelsPerPixel);
             if (w > 0.0) {
                 vec4 rect = texelFetch(icons, ivec2(icon, 0), 0);

@@ -3,12 +3,7 @@ package makamys.neodymium.lod;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * A per-thread version of vanilla's {@code IntCache} (the int array pool of the biome generator layers),
- * installed by {@code IntCacheMixin}. Vanilla's is one static pool: when two threads generate biomes at once,
- * one thread's reset hands out arrays the other is still using. Per-thread pools let LOD terrain be
- * generated on its own threads, beside the server's own world generation. Same behavior per thread.
- */
+/** Vanilla's IntCache is one static pool, unsafe once LOD threads generate biomes beside the server. */
 public final class LodIntCache {
     private static final class Pool {
         int largeSize = 256;

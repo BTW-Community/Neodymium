@@ -18,11 +18,6 @@ import net.minecraft.src.GuiButton;
 import net.minecraft.src.GuiScreen;
 import net.minecraft.src.I18n;
 
-/**
- * In-game settings (Video Settings -> "Neodymium..."). Changes take effect right away where possible; those that
- * need the LOD or the renderer to start over are applied when the screen is left. Changed values are written to
- * the config file, which stays the place where all settings live.
- */
 public class GuiNeodymiumSettings extends GuiScreen {
     private static final int ID_DONE = 200, ID_RENDERER_PAGE = 300, ID_CLEAR_CACHE = 301, ID_OPTION = 1000;
 
@@ -45,11 +40,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
         this.changes = changes;
     }
 
-    // ------------------------------------------------------------------------------------------------
-    // Options
-    // ------------------------------------------------------------------------------------------------
-
-    /** What a change needs to take effect. */
     private enum Effect { LIVE, RESTART_LOD, RELOAD_RENDERER, WORKERS, GAME_RESTART }
 
     private static final int[] LOD_DISTANCES = {16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048};
@@ -81,7 +71,7 @@ public class GuiNeodymiumSettings extends GuiScreen {
                 "Most graphics card memory LOD terrain may use. Auto: 30% of the card's memory where it can be detected, else 512 MB."));
         o.add(bool("lodDiskCache", "LOD Disk Cache", Effect.RESTART_LOD, () -> Config.lodDiskCache, v -> Config.lodDiskCache = v,
                 "Keep LOD terrain on disk, so it loads quickly next time."));
-        // Switched when the settings are left (switching right away would start the renderer over twice)
+        // Applied on leaving: switching right away would restart the renderer twice.
         o.add(bool("enabled", "Neodymium Renderer", Effect.RELOAD_RENDERER,
                 () -> changes.enabled != null ? changes.enabled : Config.enabled, v -> changes.enabled = v,
                 "Neodymium's chunk renderer. Off: vanilla rendering, and no LOD terrain."));
@@ -113,10 +103,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
             return mb + " MB";
         return mb % 1024 == 0 ? mb / 1024 + " GB" : String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024.0);
     }
-
-    // ------------------------------------------------------------------------------------------------
-    // Screen
-    // ------------------------------------------------------------------------------------------------
 
     @Override
     public void initGui() {
@@ -175,7 +161,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
         switch (o.effect) {
             case RESTART_LOD -> changes.restartLod = true;
             case WORKERS -> changes.workers = true;
-            // RELOAD_RENDERER: decided when applying (only if the setting ends up different)
             default -> {
             }
         }
@@ -189,7 +174,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
-        // Leaving for the renderer page keeps the changes pending; they are applied when the settings are left.
         if (!openingChild)
             changes.apply();
     }
@@ -203,7 +187,7 @@ public class GuiNeodymiumSettings extends GuiScreen {
         hoverText = null;
         for (Object b : buttonList) {
             GuiButton button = (GuiButton) b;
-            if (button.drawButton && button.func_82252_a()) // hovered (as of drawing it)
+            if (button.drawButton && button.func_82252_a()) // hovered
                 hoverText = description(button);
         }
         String text = hoverText != null ? hoverText : status();
@@ -236,14 +220,9 @@ public class GuiNeodymiumSettings extends GuiScreen {
         return "LOD terrain: " + LodManager.gpuUsedMb() + " of " + limit + " MB graphics memory in use";
     }
 
-    // ------------------------------------------------------------------------------------------------
-    // Applying changes
-    // ------------------------------------------------------------------------------------------------
-
     private static final class Changes {
         final Map<String, String> save = new LinkedHashMap<>();
         boolean restartLod, reloadRenderer, workers;
-        /** The renderer setting chosen, until applied (null: unchanged). */
         Boolean enabled;
 
         void apply() {
@@ -257,9 +236,9 @@ public class GuiNeodymiumSettings extends GuiScreen {
             }
             if (reloadRenderer) {
                 if (!Config.enabled)
-                    LodManager.onWorldChanged(null); // the LOD is drawn by the renderer
+                    LodManager.onWorldChanged(null);
                 if (mc.theWorld != null && mc.renderGlobal != null)
-                    mc.renderGlobal.loadRenderers(); // starts the renderer (and the LOD) over, or switches to vanilla
+                    mc.renderGlobal.loadRenderers();
             } else if (restartLod) {
                 LodManager.restart();
             }
@@ -268,10 +247,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
             restartLod = reloadRenderer = workers = false;
         }
     }
-
-    // ------------------------------------------------------------------------------------------------
-    // Option types and buttons
-    // ------------------------------------------------------------------------------------------------
 
     private static Option bool(String key, String name, Effect effect, java.util.function.BooleanSupplier get,
                                java.util.function.Consumer<Boolean> set, String description) {
@@ -294,7 +269,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
         return new Option(key, name, effect, values, get, set, format, true, description);
     }
 
-    /** A setting with a list of values (a value set by hand in the config file is added to the list). */
     private static class Option {
         final String key, name, description;
         final Effect effect;
@@ -348,7 +322,6 @@ public class GuiNeodymiumSettings extends GuiScreen {
         }
     }
 
-    /** A slider over an option's values, drawn like the vanilla ones. */
     private final class OptionSlider extends GuiButton {
         private final Option option;
         private boolean dragging;

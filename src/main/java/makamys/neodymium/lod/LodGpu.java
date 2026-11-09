@@ -27,23 +27,14 @@ import static org.lwjgl.opengl.GL30.*;
 import static org.lwjgl.opengl.GL31.*;
 import static org.lwjgl.opengl.GL33.GL_TIME_ELAPSED;
 
-/** GPU resources of the LOD renderer: vertex storage, shader, real-chunk mask. Client (GL) thread only. */
 public final class LodGpu {
     public static final int MASK_SIZE = 256;
-    /**
-     * Vertex storage comes in fixed-size pages, added as needed. (A single buffer that doubles and copies
-     * itself stalls the driver for hundreds of ms once it is big.)
-     */
+    /** Fixed-size pages: a single growing buffer stalls the driver for hundreds of ms when it reallocates. */
     private static final int PAGE_VERTICES = 2 << 20;           // 48 MB
-    /** Pages there may be at most (see {@link #memoryLimitBytes}). */
     private int maxPages = 4;
-    /** Whether a page allocation failed: the storage doesn't grow any more. */
     private boolean outOfMemory;
 
-    /**
-     * Freed ranges wait a few frames before they are reused: the GPU may still be drawing the previous frames
-     * from them, and uploading into such a range makes the driver wait for it.
-     */
+    /** Reusing a range the GPU may still draw from makes the driver wait. */
     private static final int REUSE_DELAY_FRAMES = 3;
     private final ArrayDeque<long[]> pendingFree = new ArrayDeque<>(); // {frame, page, start, n}
     private long frame;
@@ -52,14 +43,12 @@ public final class LodGpu {
     private int uModelView, uProj, uRenderOffset, uFogColor, uFogStartEnd, uFogMode, uFogDensity, uSkyLight,
             uMask, uAnchorChunk, uCamChunk, uFogEnabled, uAtlas, uIcons, uRealFar;
 
-    // Icon table: per texture icon its atlas rectangle and average colors (see LodColors)
     private int iconTex;
     private int iconTexVersion = -1;
 
     private static final class Page {
         int vao, vbo;
         int used;   // in vertices
-        /** Free ranges, start -> length (in vertices). */
         final TreeMap<Integer, Integer> free = new TreeMap<>();
     }
 
@@ -78,12 +67,11 @@ public final class LodGpu {
     private final FloatBuffer lightBuf = BufferUtils.createFloatBuffer(48);
     private int uWaterK;
 
-    // GPU timing of the LOD pass (ping-pong queries, read a frame late so they never stall)
+    // Read a frame late, so they never stall.
     private final int[] queries = new int[2];
     private final boolean[] queryIssued = new boolean[2];
     private int queryIndex;
     private boolean timerSupported;
-    /** Exponential moving average of the LOD pass GPU time, in microseconds. */
     public double gpuMicros;
 
     public boolean init() {
@@ -139,16 +127,10 @@ public final class LodGpu {
         return true;
     }
 
-    /** Smallest and largest automatic limit, and the share of the GPU's memory it is. */
     private static final long AUTO_MIN_BYTES = 192L << 20, AUTO_MAX_BYTES = 3L << 30, FALLBACK_BYTES = 512L << 20;
     private static final double AUTO_SHARE = 0.3;
     private static String detectedMemoryInfo = "";
 
-    /**
-     * How much GPU memory the LOD vertex storage may take: as configured, or else 30% of the GPU's memory where
-     * the driver tells it (NVIDIA: total memory; AMD: free memory), 192 MB to 3 GB; 512 MB where it doesn't
-     * (Intel, Apple, others). Storage beyond the needs of the settings is never allocated.
-     */
     private static long memoryLimitBytes() {
         if (Config.lodGpuMemoryMb > 0)
             return (long) Config.lodGpuMemoryMb << 20;
@@ -173,7 +155,6 @@ public final class LodGpu {
         return Math.max(AUTO_MIN_BYTES, Math.min(AUTO_MAX_BYTES, (long) (kb * 1024L * AUTO_SHARE)));
     }
 
-    /** Adds a page, or returns null if the driver can't allocate it (then the storage stops growing). */
     private Page addPage() {
         if (outOfMemory)
             return null;
@@ -279,7 +260,6 @@ public final class LodGpu {
         return n * LodMesher.VERTEX_BYTES;
     }
 
-    /** The most vertex storage there can be (all pages). */
     public long maxBytes() {
         return (long) maxPages * PAGE_VERTICES * LodMesher.VERTEX_BYTES;
     }
@@ -288,7 +268,6 @@ public final class LodGpu {
         return (long) pages.size() * PAGE_VERTICES * LodMesher.VERTEX_BYTES;
     }
 
-    /** Uploads a built mesh for a tile, replacing its previous mesh. */
     public boolean upload(LodTile t, LodMesher.Result r) {
         release(t);
         t.meshMinY = r.minY;
@@ -306,7 +285,6 @@ public final class LodGpu {
         staging.clear();
         staging.put(r.data);
         staging.flip();
-        // Not glBufferSubData: the pages are drawn from every frame (see StagingUpload).
         StagingUpload.upload(pages.get(t.gpuPage).vbo, (long) first * LodMesher.VERTEX_BYTES, staging);
         LodProf.count(LodProf.C_LOD_UPLOAD, r.data.length);
         t.gpuFirstVertex = first;
@@ -314,7 +292,6 @@ public final class LodGpu {
         return true;
     }
 
-    /** Frees a tile's GPU storage. */
     public void release(LodTile t) {
         if (t.gpuFirstVertex >= 0 && t.gpuFirstVertex != Integer.MAX_VALUE && t.gpuVertexCount > 0
                 && t.gpuPage < pages.size())
@@ -323,7 +300,6 @@ public final class LodGpu {
         t.gpuVertexCount = 0;
     }
 
-    /** Called once per frame: ranges freed long enough ago become reusable. */
     public void nextFrame() {
         frame++;
         long[] e;
@@ -334,7 +310,6 @@ public final class LodGpu {
         }
     }
 
-    /** Allocates {@code n} vertices for a tile (sets its page), or returns -1 if the storage is full. */
     private int allocate(LodTile t, int n) {
         if (n > PAGE_VERTICES)
             return -1;
@@ -378,7 +353,6 @@ public final class LodGpu {
         free.put(start, n);
     }
 
-    /** Uploads the icon table (3 rows of RGBA32F: rect, effective average, opaque average) when it changed. */
     private void updateIconTable() {
         int v = LodColors.version;
         if (v == iconTexVersion)
@@ -400,7 +374,6 @@ public final class LodGpu {
         iconTexVersion = v;
     }
 
-    /** Builds the LOD projection: same FOV/aspect as the game's, but with its own near/far planes. */
     public FloatBuffer lodProjection(FloatBuffer gameProj, float near, float far) {
         projBuf.clear();
         for (int i = 0; i < 16; i++)
@@ -412,7 +385,6 @@ public final class LodGpu {
         return projBuf;
     }
 
-    /** Draws the meshes {@code slots[0..nSlots)} of the given per-slot page, first vertex and vertex count arrays. */
     public void draw(int[] slots, int nSlots, int[] slotPage, int[] slotFirst, int[] slotCount, FloatBuffer modelView,
                      FloatBuffer proj, float offX, float offY, float offZ,
                      float[] fogColor, float fogStart, float fogEnd, int fogMode, float fogDensity, boolean fogEnabled,
@@ -492,7 +464,6 @@ public final class LodGpu {
         int prevAtlas = glGetInteger(GL_TEXTURE_BINDING_2D);
         glBindTexture(GL_TEXTURE_2D, LodColors.atlasTexture());
 
-        // One pass: the draws of each page are laid out contiguously (counting sort by page).
         int np = pages.size();
         if (pageStart.length < np + 1)
             pageStart = new int[np + 1];

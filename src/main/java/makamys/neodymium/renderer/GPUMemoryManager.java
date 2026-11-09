@@ -146,7 +146,7 @@ public class GPUMemoryManager {
         piCount.limit(piCount.capacity());
     }
 
-    /** Bytes the incremental compaction may move per run: big bursts of buffer copies stall the GPU. */
+    /** Big bursts of buffer copies stall the GPU. */
     private static final long GC_MAX_BYTES = 1L << 20;
 
     public void runGC(boolean full) {
@@ -270,7 +270,6 @@ public class GPUMemoryManager {
 
         LodProf.count(LodProf.C_REAL_UPLOAD, bytes.remaining());
         LodProf.count(LodProf.C_REAL_UPLOADS, 1);
-        // Not glBufferSubData: the VBO is drawn from every frame (see StagingUpload).
         StagingUpload.upload(VBO, offset, bytes);
     }
     
@@ -286,8 +285,7 @@ public class GPUMemoryManager {
         glBindBuffer(GL_ARRAY_BUFFER, VBO);
         long gap = sourceOffsetBytes - targetOffsetBytes;
         if (gap > 0 && gap < sizeBytes && gap * 8 >= sizeBytes) {
-            // Sliding down by less than the size: copy front to back in pieces of the gap, none of which
-            // overlaps its source, instead of a round trip through the copy buffer.
+            // Gap smaller than the size: copy front to back in gap-sized, non-overlapping pieces.
             for (long done = 0; done < sizeBytes; done += gap) {
                 long n = Math.min(gap, sizeBytes - done);
                 glCopyBufferSubData(GL_ARRAY_BUFFER, GL_ARRAY_BUFFER, sourceOffsetBytes + done, targetOffsetBytes + done, n);

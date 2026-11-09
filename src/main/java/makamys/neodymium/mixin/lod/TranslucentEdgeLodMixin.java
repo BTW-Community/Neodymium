@@ -9,11 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * While LOD terrain is shown, don't render the sides of water, ice and glass towards chunks the client has
- * no block data for (missing, or created but not filled yet). Vanilla draws them as a light wall at the
- * edge of the loaded area, right in front of the LOD terrain.
- */
+/** While LOD is shown, don't draw water, ice and glass sides towards chunks without data (a light wall). */
 @Mixin({BlockFluid.class, BlockBreakable.class})
 public class TranslucentEdgeLodMixin {
 

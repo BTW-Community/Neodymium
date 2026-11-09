@@ -10,12 +10,10 @@ import java.util.zip.GZIPOutputStream;
 
 import static makamys.neodymium.lod.LodMath.*;
 
-/** Reads and writes LOD regions (16x16 tiles of one level) as small gzip files. Thread-safe (no state). */
 public final class LodRegionIO {
     private static final int MAGIC = 0x4E444C44; // "NDLD"
     private static final int VERSION = 12; // bump when sampling/colors change, so old caches are rebuilt
 
-    /** An immutable copy of a tile's cells, safe to hand to another thread. */
     public static final class TileData {
         public final int level, tx, tz;
         public final short[] height;
@@ -51,7 +49,6 @@ public final class LodRegionIO {
         return new File(dir, "L" + level + File.separator + rx + "." + rz + ".lod");
     }
 
-    /** @param colorSignature the block colors the data must be built with ({@link LodColors#signature()}) */
     public static List<TileData> read(File dir, int level, int rx, int rz, int colorSignature) throws IOException {
         File f = fileFor(dir, level, rx, rz);
         List<TileData> out = new ArrayList<>();

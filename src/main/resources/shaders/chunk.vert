@@ -20,9 +20,8 @@ uniform vec2 fogStartEnd;
 uniform int fogMode;
 uniform float fogDensity;
 
-// Region origin minus the camera's integer block position (exact), and the camera's fractional position.
-// Splitting it like this makes vertices shared by two regions end up exactly in the same place: with a
-// single float (origin - camera) per region, the rounding differs between regions and leaves cracks.
+// Origin minus the integer camera position (exact), plus the camera fraction: shared vertices of neighboring
+// regions land on the same spot (no cracks).
 uniform vec3 renderOffset;
 uniform vec3 cameraFrac;
 

@@ -8,7 +8,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Pushes the distance fog out so LOD terrain is visible. */
 @Mixin(EntityRenderer.class)
 public class EntityRendererLodMixin {
     @Shadow private float farPlaneDistance;

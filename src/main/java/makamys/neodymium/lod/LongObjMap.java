@@ -4,11 +4,7 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 
-/**
- * Open-addressing hash map from primitive {@code long} keys to non-null values (linear probing, backward
- * shift deletion). Avoids the boxing and pointer chasing of {@code HashMap<Long, V>} in hot lookups.
- * Not thread-safe; values must not be null.
- */
+/** Open-addressing long -> object map (linear probing, backward shift deletion). Not thread-safe. */
 final class LongObjMap<V> {
     private long[] keys;
     private Object[] vals;
@@ -82,7 +78,6 @@ final class LongObjMap<V> {
         return null;
     }
 
-    /** Backward shift deletion: moves later entries of the probe run into the hole. */
     private void deleteAt(int hole) {
         int i = hole;
         while (true) {
@@ -126,7 +121,6 @@ final class LongObjMap<V> {
         size = 0;
     }
 
-    /** The values, in table order. The map must not be modified while iterating. */
     Iterable<V> values() {
         return () -> new Iterator<V>() {
             int i = advance(0);

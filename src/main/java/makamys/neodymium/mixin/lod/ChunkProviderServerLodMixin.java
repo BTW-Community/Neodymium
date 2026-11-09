@@ -12,7 +12,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Records which chunks the server has populated, for {@link LodPopulation}. */
 @Mixin(ChunkProviderServer.class)
 public class ChunkProviderServerLodMixin {
     @Shadow

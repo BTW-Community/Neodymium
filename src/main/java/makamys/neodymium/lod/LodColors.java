@@ -12,44 +12,28 @@ import java.util.Map;
 
 import static org.lwjgl.opengl.GL11.*;
 
-/**
- * Block appearance for LOD terrain, derived from the real block textures so LOD and real terrain match:
- * <ul>
- *     <li>the effective average color of each block's top and side texture (cutout holes in fancy leaves
- *     count as the darker leaves behind them), multiplied by the same tint the real renderer applies;</li>
- *     <li>a table of the texture icons, so the LOD shader can apply the real texture detail;</li>
- *     <li>water composited like the real translucent water: texture over the sea floor, which is lit by
- *     the skylight that is left at its depth.</li>
- * </ul>
- * Built on the client thread; the lookups are safe from any thread afterwards.
- */
 public final class LodColors {
     private static final int TINT_NONE = 0, TINT_GRASS = 1, TINT_FOLIAGE = 2, TINT_WATER = 3, TINT_GRASS_SIDE = 4;
     private static final int UNKNOWN = 0xFF7F7F7F;
-    /** Brightness of what is seen through the holes of cutout textures (inner leaves), relative to the texture. */
     public static final float HOLE_BRIGHTNESS = 0.55f;
 
-    /** Immutable once published. */
     private static final class Table {
-        int[] topBase, sideBase;      // [state] ARGB, tint not applied yet
-        byte[] topTint, sideTint;     // [state]
-        char[] topIcon, sideIcon;     // [state] index into the icon arrays, 0 = none
-        boolean[] water;              // [state]
+        int[] topBase, sideBase;
+        byte[] topTint, sideTint;
+        char[] topIcon, sideIcon;
+        boolean[] water;
         float[] iconRect;             // 4 per icon: minU, minV, maxU, maxV
         float[] iconAvg;              // 4 per icon: effective average rgb, coverage
         float[] iconOpaque;           // 4 per icon: average rgb of opaque texels, average alpha
         int iconCount;
         int[] biomeGrass = new int[256], biomeFoliage = new int[256], biomeWater = new int[256];
         int waterIcon;
-        /** Grass block sides: the biome-tinted overlay on the dirt side texture. */
         float[] grassOverlay;  // r, g, b, coverage
         int snowSideColor = 0xFFD8D8D8, snowSideIcon;
         int dirtState;
         float waterAlpha;
-        /** Premultiplied average of the water texture: what blending it over black gives. */
         float[] waterPremul = {0.13f, 0.18f, 0.66f};
 
-        /** Hash of everything the stored LOD colors are derived from. */
         int signature() {
             int h = Arrays.hashCode(topBase);
             h = h * 31 + Arrays.hashCode(sideBase);
@@ -69,9 +53,7 @@ public final class LodColors {
     private static volatile Table table;
     private static int builtForTexture = -1;
     private static Icon builtForIcon;
-    /** Identifies the colors (they depend on the resource pack); 0 until built. */
     private static volatile int signature;
-    /** Incremented whenever the table is rebuilt (the GPU icon table follows it). */
     public static volatile int version;
 
     private LodColors() {}
@@ -80,7 +62,6 @@ public final class LodColors {
         return table != null;
     }
 
-    /** Identifies the current block colors: LOD data built with other colors is outdated. 0 until built. */
     public static int signature() {
         return signature;
     }
@@ -93,15 +74,13 @@ public final class LodColors {
         }
     }
 
-    /** (Re)builds the tables if the block atlas changed. Needs a current GL context. */
     public static void ensureBuilt() {
         Minecraft mc = Minecraft.getMinecraft();
         TextureObject tex = mc.renderEngine.getTexture(TextureMap.locationBlocksTexture);
         if (tex == null)
             return;
         int texId = tex.getGlTextureId();
-        // A resource pack change re-stitches the atlas into the same texture, but registers new icons: a
-        // different icon object for a reference block means the atlas (and its colors) changed.
+        // A pack change re-stitches the atlas into the same texture, but with new icon objects.
         Icon reference = referenceIcon();
         if (table != null && texId == builtForTexture && reference == builtForIcon)
             return;
@@ -171,10 +150,8 @@ public final class LodColors {
                             c = 0xFF000000 | b.blockMaterial.materialMapColor.colorValue;
                         }
                     } catch (Throwable ignored) {
-                        // Some blocks don't like being asked for arbitrary metadata; keep the fallback.
                     }
                     int tint = tintOf(b, meta, face == 1);
-                    // The real renderer multiplies every face by the block's color (grass sides use the overlay instead).
                     if (tint == TINT_NONE) {
                         int rc = 0xFFFFFF;
                         try {
@@ -278,10 +255,7 @@ public final class LodColors {
         return TINT_NONE;
     }
 
-    /**
-     * @return {minU, minV, maxU, maxV, effR, effG, effB, coverage, opaqueR, opaqueG, opaqueB, avgAlpha},
-     * colors in 0..1, or null if the icon has no pixels.
-     */
+    /** @return {minU, minV, maxU, maxV, effR, effG, effB, coverage, opaqueR, opaqueG, opaqueB, avgAlpha}, null if empty */
     private static float[] analyzeIcon(ByteBuffer atlas, int w, int h, Icon icon, boolean cutout) {
         int x0 = Math.max(0, (int) Math.floor(icon.getMinU() * w + 0.001));
         int x1 = Math.min(w, (int) Math.ceil(icon.getMaxU() * w - 0.001));
@@ -324,15 +298,12 @@ public final class LodColors {
         return Math.max(0, Math.min(255, Math.round(v * 255)));
     }
 
-    // ------------------------------------------------------------------------------------------------
-
     private static int tinted(Table t, int base, byte tint, int biome) {
         switch (tint) {
             case TINT_GRASS: return multiply(base, t.biomeGrass[biome & 255]);
             case TINT_FOLIAGE: return multiply(base, t.biomeFoliage[biome & 255]);
             case TINT_WATER: return multiply(base, t.biomeWater[biome & 255]);
             case TINT_GRASS_SIDE: {
-                // Dirt side texture with the grass overlay on top, which the real renderer tints.
                 if (t.grassOverlay == null)
                     return base;
                 float[] o = t.grassOverlay;
@@ -348,30 +319,24 @@ public final class LodColors {
         return t != null && st > 0 && st < t.topBase.length;
     }
 
-    /** Color of the top face of a block (tinted). */
     public static int topColor(int id, int meta, int biome) {
         Table t = table;
         int st = id << 4 | (meta & 15);
         return valid(t, st) ? tinted(t, t.topBase[st], t.topTint[st], biome) : UNKNOWN;
     }
 
-    /** Color of the side faces of a block (tinted where the real renderer tints them). */
     public static int sideColor(int id, int meta, int biome) {
         Table t = table;
         int st = id << 4 | (meta & 15);
         return valid(t, st) ? tinted(t, t.sideBase[st], t.sideTint[st], biome) : UNKNOWN;
     }
 
-    /** Vanilla's light level -> brightness curve. */
     private static float brightness(int light) {
         float f = 1f - light / 15f;
         return (1f - f) / (f * 3f + 1f);
     }
 
-    /**
-     * The sea floor as seen through water: its top color (unlit; the shader lights it with the game's
-     * lightmap), with the sky light level left at its depth in the alpha byte ({@code 0xF0 | level}).
-     */
+    /** Unlit; the alpha byte is 0xF0 | the sky light level left at its depth. */
     public static int floorColor(int depth, int floorId, int floorMeta, int biome) {
         int c = floorId > 0 ? topColor(floorId, floorMeta, biome) : 0xFF303030;
         int opacity = Block.waterStill != null ? Block.lightOpacity[Block.waterStill.blockID] : 3;
@@ -379,17 +344,12 @@ public final class LodColors {
         return (0xF0 | light) << 24 | (c & 0xFFFFFF);
     }
 
-    /** The sky light level stored with a sea floor color (15 for other colors). */
     public static int floorLight(int floorColor) {
         int a = floorColor >>> 24;
         return a >= 0xF0 ? a & 15 : 15;
     }
 
-    /**
-     * Real water is the (tinted) water texture alpha-blended texel by texel over the lit sea floor, i.e.
-     * premultiplied texture + (1 - alpha) * floor. This is the first part (lit like the surface); the shader
-     * adds the floor with {@link #waterTransmission()}.
-     */
+    /** Premultiplied water texture; the shader adds the floor times waterTransmission(). */
     public static int waterSurfaceColor(int biome) {
         Table t = table;
         if (t == null)
@@ -399,13 +359,11 @@ public final class LodColors {
                 t.waterPremul[2] * (tint & 255) / 255f);
     }
 
-    /** How much of the sea floor shows through the water texture: 1 - its average alpha. */
     public static float waterTransmission() {
         Table t = table;
         return t == null ? 0.3f : 1f - t.waterAlpha;
     }
 
-    /** Test only: the water compositing inputs, for comparing with the real terrain. */
     public static String debugWater(int biome) {
         Table t = table;
         if (t == null)
@@ -414,16 +372,11 @@ public final class LodColors {
                 t.waterPremul[2], t.biomeWater[biome & 255] & 0xFFFFFF);
     }
 
-    /** Side of a snow-covered grass block. */
     public static int snowySideColor() {
         Table t = table;
         return t != null ? t.snowSideColor : 0xFFD8D8D8;
     }
 
-    /**
-     * The block below the top block, which makes up the rest of a wall: dirt under grass and mycelium,
-     * otherwise the same block.
-     */
     public static int fillState(int sideState) {
         Table t = table;
         int id = sideState >> 4;
@@ -433,7 +386,6 @@ public final class LodColors {
         return (b instanceof BlockGrass || b instanceof BlockMycelium) && t.dirtState != 0 ? t.dirtState : sideState;
     }
 
-    /** The block further down a cliff: stone under dirt, sandstone under sand. */
     public static int deepState(int fillState) {
         int id = fillState >> 4;
         if (Block.dirt != null && id == Block.dirt.blockID && Block.stone != null)
@@ -443,7 +395,6 @@ public final class LodColors {
         return fillState;
     }
 
-    /** The log matching a crown's leaves (vanilla leaves: wood type in the low 2 meta bits), else oak. */
     public static int logState(int topState, int sideState) {
         if (Block.wood == null)
             return 0;
@@ -460,10 +411,7 @@ public final class LodColors {
         return rgb((r + (luma - r) * amount) / 255f, (g + (luma - g) * amount) / 255f, (b + (luma - b) * amount) / 255f);
     }
 
-    /**
-     * Huge and small jungle trees are generated with vines on most of their trunk faces, so from afar their
-     * trunks are mostly green: blend the bark with the (vine-like) crown color.
-     */
+    /** Jungle trunks are mostly covered in vines: blend the bark with the crown color. */
     public static int trunkColor(int logState, int barkColor, int crownColor) {
         if (Block.wood != null && logState >> 4 == Block.wood.blockID && (logState & 3) == 3 && crownColor != 0)
             return lerp(barkColor, crownColor, 0.55f);
@@ -485,7 +433,6 @@ public final class LodColors {
         return t != null && state > 0 && state < t.sideIcon.length ? t.sideIcon[state] : 0;
     }
 
-    /** Icon data for the GPU: {rects, effective averages, opaque averages}, 4 floats per icon each. */
     public static float[][] iconData() {
         Table t = table;
         return t == null ? null : new float[][]{t.iconRect, t.iconAvg, t.iconOpaque};
@@ -505,7 +452,6 @@ public final class LodColors {
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
-    /** Linear interpolation from a (t = 0) to b (t = 1). */
     static int lerp(int a, int b, float t) {
         int r = Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
         int g = Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
