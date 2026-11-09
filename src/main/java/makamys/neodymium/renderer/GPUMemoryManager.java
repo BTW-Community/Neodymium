@@ -279,6 +279,7 @@ public class GPUMemoryManager {
             return;
 
         LodProf.count(LodProf.C_REAL_MOVE, sizeBytes);
+        StagingUpload.flush(); // pending uploads into the moved range go first
         var targetEndBytes = targetOffsetBytes + sizeBytes;
         var sourceEndBytes = sourceOffsetBytes + sizeBytes;
 
@@ -314,6 +315,7 @@ public class GPUMemoryManager {
     }
 
     private void destroyImpl() {
+        StagingUpload.flush(); // never copy into a deleted (and maybe reused) buffer name
         if (VAO != GL_ZERO) {
             glDeleteVertexArrays(VAO);
             VAO = GL_ZERO;

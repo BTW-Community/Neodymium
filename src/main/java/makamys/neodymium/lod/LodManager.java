@@ -48,6 +48,10 @@ public final class LodManager {
     private final int dimension;
     private final int epoch;
     private final File cacheDir;  // null = no disk cache
+    /** This world's folder in the cache (whether the cache is on or not). */
+    private File worldCacheDir;
+    /** Set when the data is thrown away (cache cleared): nothing is saved on shutdown. */
+    private boolean discard;
     private final File saveDir;   // null = no world save access (multiplayer)
     /** Reads saved chunks (IO thread only); null without world save access. */
     private final LodSavedChunks savedChunks;
@@ -147,7 +151,7 @@ public final class LodManager {
             instance.shutdown();
             instance = null;
         }
-        if (newWorld == null || !Config.lodEnabled || newWorld.provider == null || newWorld.provider.hasNoSky)
+        if (newWorld == null || !Config.lodEnabled || gpuUnsupported || newWorld.provider == null || newWorld.provider.hasNoSky)
             return;
         Minecraft mc = Minecraft.getMinecraft();
         String key;
@@ -175,11 +179,76 @@ public final class LodManager {
             ServerData sd = mc.currentServerData;
             key = "mp/" + sanitize(sd != null && sd.serverIP != null ? sd.serverIP : "unknown");
         }
-        File cache = Config.lodDiskCache
-                ? new File(mc.mcDataDir, "neodymium-lod" + File.separator + key + File.separator + "DIM" + newWorld.provider.dimensionId)
-                : null;
+        File worldDir = new File(mc.mcDataDir, "neodymium-lod" + File.separator + key);
+        File cache = Config.lodDiskCache ? new File(worldDir, "DIM" + newWorld.provider.dimensionId) : null;
         instance = new LodManager(newWorld, cache, saveDir, canGenerate);
+        instance.worldCacheDir = worldDir;
     }
+
+    /** Applies changed settings that need a fresh start (cache, GPU memory, on/off). Client thread. */
+    public static void restart() {
+        LodManager m = instance;
+        Minecraft mc = Minecraft.getMinecraft();
+        onWorldChanged(m != null ? m.world : makamys.neodymium.Neodymium.renderer != null ? mc.theWorld : null);
+    }
+
+    /**
+     * Deletes stored LOD terrain: this world's in a world (which then starts over), else that of all worlds.
+     * Client thread.
+     */
+    public static void clearCache() {
+        LodManager m = instance;
+        File dir;
+        if (m != null) {
+            dir = m.worldCacheDir;
+            m.discard = true;
+            onWorldChanged(null);
+        } else {
+            dir = new File(Minecraft.getMinecraft().mcDataDir, "neodymium-lod");
+        }
+        if (dir != null)
+            deleteInBackground(dir);
+        if (m != null)
+            onWorldChanged(m.world);
+    }
+
+    /** Moves the folder out of the way (so a restart can't read it any more), then deletes it on a thread. */
+    private static void deleteInBackground(File dir) {
+        File parent = dir.getParentFile();
+        File[] leftovers = parent != null ? parent.listFiles((d, n) -> n.contains(".deleting-")) : null;
+        File gone = new File(parent, dir.getName() + ".deleting-" + Long.toHexString(System.nanoTime()));
+        if (!dir.exists())
+            gone = null;
+        else if (!dir.renameTo(gone)) {
+            deleteRecursively(dir);
+            gone = null;
+        }
+        File target = gone;
+        Thread t = new Thread(() -> {
+            if (target != null)
+                deleteRecursively(target);
+            if (leftovers != null)
+                for (File f : leftovers)
+                    deleteRecursively(f);
+        }, "Neodymium LOD cache cleanup");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** The GPU memory limit of the running LOD, in MB (0 if none is running yet). */
+    public static long gpuLimitMb() {
+        LodManager m = instance;
+        return m != null && m.gpuReady ? m.gpu.maxBytes() >> 20 : 0;
+    }
+
+    /** GPU memory the running LOD uses, in MB. */
+    public static long gpuUsedMb() {
+        LodManager m = instance;
+        return m != null && m.gpuReady ? m.gpu.capacityBytes() >> 20 : 0;
+    }
+
+    /** Set when the LOD shader or storage can't be set up on this GPU: the LOD stays off. */
+    private static boolean gpuUnsupported;
 
     /** Deletes caches of worlds with this folder name but another seed (and the old, seedless layout). */
     private static void deleteStaleCaches(File spDir, String folder, String current) {
@@ -219,6 +288,12 @@ public final class LodManager {
     public static void onClientTickStatic() {
         LodManager m = instance;
         if (m != null && Config.lodEnabled) {
+            if (m.gpuFailed) {
+                gpuUnsupported = true;
+                System.out.println("[Neodymium LOD] LOD terrain is off: its shader or storage can't be set up with this graphics driver (see above).");
+                onWorldChanged(null);
+                return;
+            }
             if (m.colorSignature != 0 && LodColors.isReady() && LodColors.signature() != m.colorSignature) {
                 // Another resource pack: the stored colors (and the cache) are for the old one. Start over.
                 onWorldChanged(m.world);
@@ -656,8 +731,17 @@ public final class LodManager {
     /** Smoothed frame interval, for the per-frame work budget. */
     private double avgFrameNs = 16_000_000;
     private long lastWorkNanos;
-    /** Share of the frame time the LOD work may take each frame. */
-    private static final double WORK_FRACTION = 0.12;
+    /**
+     * Per loading speed setting (smooth, balanced, fast): share of the frame time the LOD work may take each
+     * frame and its limit, and the same for uploads to the GPU (with a byte limit).
+     */
+    private static final double[] WORK_FRACTION = {0.06, 0.12, 0.22}, UPLOAD_FRACTION = {0.04, 0.08, 0.14};
+    private static final long[] WORK_MAX_NS = {2_000_000L, 4_000_000L, 8_000_000L};
+    private static final int[] UPLOAD_MAX_BYTES = {256 << 10, 512 << 10, 1 << 20};
+
+    private static int speed() {
+        return Math.max(0, Math.min(2, Config.lodLoadingSpeed));
+    }
 
     /**
      * The main-thread LOD work (applying samples, selection, requests, saving), run every frame within a
@@ -672,7 +756,7 @@ public final class LodManager {
         if (lastWorkNanos != 0)
             avgFrameNs = avgFrameNs * 0.9 + Math.min(100_000_000L, start - lastWorkNanos) * 0.1;
         lastWorkNanos = start;
-        long budget = Math.max(500_000L, Math.min(4_000_000L, (long) (avgFrameNs * WORK_FRACTION)));
+        long budget = Math.max(500_000L, Math.min(WORK_MAX_NS[speed()], (long) (avgFrameNs * WORK_FRACTION[speed()])));
         long end = start + budget;
         long now = System.currentTimeMillis();
 
@@ -1233,10 +1317,10 @@ public final class LodManager {
 
     private void processMeshResults() {
         // Uploads get their own small share of the frame (they are what makes new LOD terrain appear).
-        long deadline = System.nanoTime() + Math.max(300_000L, (long) (avgFrameNs * 0.08));
-        int bytes = 0;
+        long deadline = System.nanoTime() + Math.max(300_000L, (long) (avgFrameNs * UPLOAD_FRACTION[speed()]));
+        int bytes = 0, maxBytes = UPLOAD_MAX_BYTES[speed()];
         LodMesher.Result res;
-        while (bytes < 512 << 10 && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
+        while (bytes < maxBytes && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
             LodTile t = store.tiles.get(res.key);
             if (t == null)
                 continue;
@@ -1335,7 +1419,12 @@ public final class LodManager {
         if (!gpuReady) {
             if (gpuFailed)
                 return;
-            gpuReady = gpu.init();
+            try {
+                gpuReady = gpu.init();
+            } catch (Throwable e) {
+                e.printStackTrace();
+                gpuReady = false;
+            }
             gpuFailed = !gpuReady;
             if (!gpuReady)
                 return;
@@ -1443,8 +1532,9 @@ public final class LodManager {
             } catch (Throwable ignored) {
             }
         }
-        for (LodStore.Region reg : store.regions.values())
-            saveRegion(reg);
+        if (!discard)
+            for (LodStore.Region reg : store.regions.values())
+                saveRegion(reg);
         meshExec.shutdownNow();
         ioExec.shutdown();
         try {
@@ -1453,8 +1543,8 @@ public final class LodManager {
         }
         if (savedChunks != null)
             savedChunks.close();
-        if (gpuReady)
-            gpu.destroy();
+        if (gpuReady || gpuFailed)
+            gpu.destroy(); // (also what a failed setup created)
         gpuReady = false;
         store.clear(t -> {});
     }

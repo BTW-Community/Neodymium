@@ -86,6 +86,14 @@ public class AutoTest {
      */
     private static final String SWITCH_PACK = System.getProperty("neodymium.autotest.switchPack");
     private static final int SWITCH_PACK_TICK = Integer.getInteger("neodymium.autotest.switchPackTick", 300);
+    /**
+     * {@code -Dneodymium.autotest.gui=true}: at the first location (from tick {@code neodymium.autotest.guiTick},
+     * default 200), go through the settings screens: screenshots, a few changes, renderer off and on, clearing
+     * the LOD cache. Note: it writes the changed settings to the config file.
+     */
+    private static final boolean GUI_TEST = Boolean.getBoolean("neodymium.autotest.gui");
+    private static final int GUI_TICK = Integer.getInteger("neodymium.autotest.guiTick", 200);
+    private static boolean guiTestRunning;
 
     private static final int GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048;
     private static final int GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
@@ -192,7 +200,10 @@ public class AutoTest {
                 }
                 if (SWITCH_PACK != null && location == 0 && stateTicks == SWITCH_PACK_TICK)
                     switchPack(mc, SWITCH_PACK);
-                dismissScreens(mc);
+                if (GUI_TEST && location == 0 && stateTicks >= GUI_TICK)
+                    guiTest(mc, stateTicks - GUI_TICK);
+                if (!guiTestRunning)
+                    dismissScreens(mc);
                 keepFlying(mc);
                 if (SHOT_EVERY > 0 && stateTicks % SHOT_EVERY == 0)
                     screenshot(mc, "ndautotest-" + location + "-" + stateTicks / SHOT_EVERY + ".png");
@@ -333,6 +344,157 @@ public class AutoTest {
             // Look east, slightly down, so far terrain is in view.
             mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYawHead = -90f;
             mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = PITCH;
+        }
+    }
+
+    private static void guiTest(Minecraft mc, int t) {
+        switch (t) {
+            case 0 -> {
+                guiTestRunning = true;
+                mc.displayGuiScreen(new net.minecraft.src.GuiVideoSettings(null, mc.gameSettings));
+            }
+            case 10 -> {
+                screenshot(mc, "ndgui-video.png");
+                logButtons(mc);
+                press(mc, "Neodymium...");
+            }
+            case 20 -> {
+                screenshot(mc, "ndgui-main.png");
+                logButtons(mc);
+                press(mc, "LOD Loading");
+                press(mc, "LOD Threads");
+                slide(mc, "LOD GPU Memory", 0.36f);
+            }
+            case 25 -> {
+                screenshot(mc, "ndgui-main-changed.png");
+                logButtons(mc);
+                press(mc, "Renderer Settings...");
+            }
+            case 35 -> {
+                screenshot(mc, "ndgui-renderer.png");
+                logButtons(mc);
+                press(mc, "Sorting");
+                press(mc, "Done");
+            }
+            case 45 -> {
+                log("after renderer page: lodLoadingSpeed=" + Config.lodLoadingSpeed + " lodThreads=" + Config.lodThreads
+                        + " workers=" + LodGenerator.workerCount() + " lodGpuMemoryMb=" + Config.lodGpuMemoryMb
+                        + " sortFrequency=" + Config.sortFrequency + " lod limit " + LodManager.gpuLimitMb() + " MB");
+                logButtons(mc);
+                press(mc, "Done");
+            }
+            case 60 -> {
+                log("after leaving: screen=" + (mc.currentScreen == null ? null : mc.currentScreen.getClass().getSimpleName())
+                        + " lod limit " + LodManager.gpuLimitMb() + " MB, used " + LodManager.gpuUsedMb() + " MB");
+                logConfigFile();
+                mc.displayGuiScreen(null);
+            }
+            case 200 -> {
+                log("lod limit " + LodManager.gpuLimitMb() + " MB, used " + LodManager.gpuUsedMb() + " MB");
+                mc.displayGuiScreen(new makamys.neodymium.gui.GuiNeodymiumSettings(null));
+            }
+            case 205 -> press(mc, "Neodymium Renderer");
+            case 210 -> press(mc, "Done");
+            case 400 -> {
+                screenshot(mc, "ndgui-vanilla.png");
+                log("renderer off: neodymium active=" + Neodymium.isActive() + " lod=" + (LodManager.get() != null));
+                mc.displayGuiScreen(new makamys.neodymium.gui.GuiNeodymiumSettings(null));
+            }
+            case 405 -> press(mc, "Neodymium Renderer");
+            case 410 -> press(mc, "Done");
+            case 700 -> {
+                screenshot(mc, "ndgui-back.png");
+                log("renderer on: neodymium active=" + Neodymium.isActive() + " lod=" + (LodManager.get() != null)
+                        + " limit " + LodManager.gpuLimitMb() + " MB");
+                mc.displayGuiScreen(new makamys.neodymium.gui.GuiNeodymiumSettings(null));
+            }
+            case 705 -> press(mc, "Clear LOD Cache");
+            case 708 -> {
+                logButtons(mc);
+                press(mc, "Click again");
+            }
+            case 712 -> {
+                screenshot(mc, "ndgui-cleared.png");
+                logButtons(mc);
+                press(mc, "Done");
+            }
+            case 1000 -> {
+                screenshot(mc, "ndgui-after-clear.png");
+                log("after clearing: lod=" + (LodManager.get() != null) + " used " + LodManager.gpuUsedMb() + " MB");
+                guiTestRunning = false;
+            }
+            default -> {
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.List<net.minecraft.src.GuiButton> buttons(Minecraft mc) throws ReflectiveOperationException {
+        var f = net.minecraft.src.GuiScreen.class.getDeclaredField("buttonList");
+        f.setAccessible(true);
+        return (java.util.List<net.minecraft.src.GuiButton>) f.get(mc.currentScreen);
+    }
+
+    private static void logButtons(Minecraft mc) {
+        try {
+            StringBuilder sb = new StringBuilder("buttons of " + mc.currentScreen.getClass().getSimpleName() + ":");
+            for (var b : buttons(mc))
+                sb.append("\n    ").append(b.id).append(" '").append(b.displayString).append("' at ").append(b.xPosition).append(',')
+                        .append(b.yPosition).append(" w ").append(((makamys.neodymium.mixin.GuiButtonAccessor) b).nd$getWidth())
+                        .append(b.enabled ? "" : " (disabled)");
+            log(sb.toString());
+        } catch (Throwable e) {
+            log("logButtons failed: " + e);
+        }
+    }
+
+    /** Clicks the first button whose label starts with {@code label}. */
+    private static void press(Minecraft mc, String label) {
+        try {
+            for (var b : buttons(mc)) {
+                if (b.displayString.startsWith(label)) {
+                    var m = net.minecraft.src.GuiScreen.class.getDeclaredMethod("actionPerformed", net.minecraft.src.GuiButton.class);
+                    m.setAccessible(true);
+                    log("pressing '" + b.displayString + "'");
+                    m.invoke(mc.currentScreen, b);
+                    return;
+                }
+            }
+            log("no button '" + label + "'");
+        } catch (Throwable e) {
+            log("press failed: " + e);
+        }
+    }
+
+    /** Drags the slider whose label starts with {@code label} to a position (0..1). */
+    private static void slide(Minecraft mc, String label, float pos) {
+        try {
+            for (var b : buttons(mc)) {
+                if (b.displayString.startsWith(label)) {
+                    int w = ((makamys.neodymium.mixin.GuiButtonAccessor) b).nd$getWidth();
+                    int x = b.xPosition + 4 + Math.round(pos * (w - 8));
+                    b.mousePressed(mc, x, b.yPosition + 5);
+                    b.mouseReleased(x, b.yPosition + 5);
+                    log("slid '" + label + "' to '" + b.displayString + "'");
+                    return;
+                }
+            }
+            log("no slider '" + label + "'");
+        } catch (Throwable e) {
+            log("slide failed: " + e);
+        }
+    }
+
+    private static void logConfigFile() {
+        try {
+            File f = new File(Minecraft.getMinecraft().mcDataDir, "config/neodymium.conf");
+            StringBuilder sb = new StringBuilder("config file " + f + ":");
+            for (String line : Files.readAllLines(f.toPath()))
+                if (line.matches("(lodLoadingSpeed|lodThreads|lodGpuMemoryMb|sortFrequency|enabled|lodDistance)=.*"))
+                    sb.append(' ').append(line);
+            log(sb.toString());
+        } catch (Throwable e) {
+            log("reading config failed: " + e);
         }
     }
 

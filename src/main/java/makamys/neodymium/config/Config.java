@@ -80,6 +80,15 @@ public class Config extends BTWAddon {
     public static boolean lodGenerate = true;
     public static int lodGenBudgetMs = 20;
     public static boolean lodDiskCache = true;
+    /** GPU memory for LOD terrain in MB, 0 = automatic (from the graphics card's memory where it can be detected). */
+    public static int lodGpuMemoryMb = 0;
+    /** Background threads generating LOD terrain, 0 = automatic (read by the generator threads). */
+    public static volatile int lodThreads = 0;
+    /** How much of each frame LOD loading may use: 0 smooth, 1 balanced, 2 fast. */
+    public static int lodLoadingSpeed = 1;
+
+    /** BTW's config, for writing changed settings back (see {@link #save}). */
+    private static AddonConfig addonConfig;
 
     private static Map<String, Map<String, String>> config;
     private static File configFile = null;//new File(FabricLauncherBase.getLauncher()., "config/" + MODID + ".cfg");
@@ -156,13 +165,17 @@ public class Config extends BTWAddon {
         config.registerBoolean("lodEnabled", true, "Render simplified level-of-detail terrain beyond the normal render distance.");
         config.registerInt("lodDistance", 256, 16, 2048, "How far LOD terrain is rendered, in chunks (256 = 4096 blocks).");
         config.registerInt("lodQuality", 64, 16, 256, "LOD detail. Terrain cells are never larger than (distance / lodQuality) blocks, so detail falls off gradually with distance. Higher = more detail, more GPU and generation work.");
-        config.registerBoolean("lodGenerate", true, "In singleplayer, generate LOD data for terrain that hasn't been explored yet (in the background, on the integrated server thread).");
-        config.registerInt("lodGenBudgetMs", 20, 0, 40, "At most this many milliseconds per server tick may be spent generating LOD data for unexplored terrain (only the idle part of the tick is used).");
+        config.registerBoolean("lodGenerate", true, "In singleplayer, generate LOD data for terrain that hasn't been explored yet (in the background).");
+        config.registerInt("lodGenBudgetMs", 20, 0, 40, "Only for world types other than the default one, whose LOD terrain is generated on the server thread: at most this many milliseconds per server tick (only the idle part of the tick is used).");
         config.registerBoolean("lodDiskCache", true, "Cache LOD data on disk (in the neodymium-lod folder) so it doesn't need to be regenerated.");
+        config.registerInt("lodGpuMemoryMb", 0, 0, 16384, "GPU memory for LOD terrain, in MB. 0 = automatic: a share of the graphics card's memory where it can be detected (NVIDIA, AMD), else 512 MB.");
+        config.registerInt("lodThreads", 0, 0, 8, "Background threads generating LOD terrain. 0 = automatic: one per CPU thread beyond the first three, at most 4.");
+        config.registerInt("lodLoadingSpeed", 1, 0, 2, "How much of each frame LOD loading may use: 0 = smooth (least), 1 = balanced, 2 = fast (most).");
     }
 
     @Override
     public void handleConfigProperties(AddonConfig config) {
+        addonConfig = config;
         enabled = config.getBoolean("enabled");
         hotswap = config.getBoolean("hotswap");
         cullFaces = config.getBoolean("cullFaces");
@@ -190,6 +203,42 @@ public class Config extends BTWAddon {
         lodGenerate = config.getBoolean("lodGenerate");
         lodGenBudgetMs = config.getInt("lodGenBudgetMs");
         lodDiskCache = config.getBoolean("lodDiskCache");
+        lodGpuMemoryMb = config.getInt("lodGpuMemoryMb");
+        lodThreads = config.getInt("lodThreads");
+        lodLoadingSpeed = config.getInt("lodLoadingSpeed");
+    }
+
+    /**
+     * Writes settings changed in game to the config file, as {@code key=value} lines (like editing the file by
+     * hand, so comments and everything else stay as they are). BTW's config API has no setters.
+     */
+    public static void save(Map<String, String> changes) {
+        if (changes.isEmpty() || addonConfig == null)
+            return;
+        try {
+            java.nio.file.Path path = addonConfig.getConfigFilePath();
+            String text = java.nio.file.Files.exists(path)
+                    ? new String(java.nio.file.Files.readAllBytes(path), java.nio.charset.StandardCharsets.UTF_8) : "";
+            String newline = text.contains("\r\n") ? "\r\n" : "\n";
+            List<String> lines = new ArrayList<>(Arrays.asList(text.split("\r?\n", -1)));
+            if (!lines.isEmpty() && lines.get(lines.size() - 1).isEmpty())
+                lines.remove(lines.size() - 1);
+            Map<String, String> left = new LinkedHashMap<>(changes);
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                int eq = line.indexOf('=');
+                if (eq <= 0 || line.trim().startsWith("#"))
+                    continue;
+                String key = line.substring(0, eq).trim();
+                if (left.containsKey(key))
+                    lines.set(i, key + "=" + left.remove(key));
+            }
+            for (Map.Entry<String, String> e : left.entrySet())
+                lines.add(e.getKey() + "=" + e.getValue());
+            java.nio.file.Files.write(path, (String.join(newline, lines) + newline).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            System.out.println("[Neodymium] Failed to save settings: " + e);
+        }
     }
 
 

@@ -169,6 +169,7 @@ public class NeoRenderer {
     }
 
     public void onRenderTickEnd() {
+        StagingUpload.flush();
         if (Neodymium.isActive()) {
             if (reloadPending) {
                 Minecraft.getMinecraft().renderGlobal.loadRenderers();
@@ -474,6 +475,7 @@ public class NeoRenderer {
     private static final boolean DEBUG_NO_REAL = Boolean.getBoolean("neodymium.debugNoRealTerrain");
 
     private int render(int pass, double alpha) {
+        StagingUpload.flush();
         if (DEBUG_NO_REAL)
             return 0;
         var mems = memMap.get(pass);

@@ -46,7 +46,8 @@ public final class LodGenerator {
     /** The world the worker threads generate for; null when the server thread has to do it. */
     private static volatile WorldServer workerWorld;
     private static final Semaphore available = new Semaphore(0);
-    private static volatile boolean workersStarted;
+    /** Worker threads started so far; those beyond the current {@link #workerCount} wait. */
+    private static int workersStarted;
 
     private LodGenerator() {}
 
@@ -57,25 +58,36 @@ public final class LodGenerator {
     }
 
     /**
-     * One thread each is left to the JVM, the client and the server; the rest (at most 4) generate. They run
-     * at the lowest priority, so they only use time the game doesn't.
+     * As configured, or else: one thread each is left to the JVM, the client and the server; the rest (at most 4)
+     * generate. They run at the lowest priority, so they only use time the game doesn't.
      */
-    private static int workerCount() {
+    public static int workerCount() {
         if (AutoTest.ENABLED && Integer.getInteger("neodymium.autotest.genThreads") != null)
             return Integer.getInteger("neodymium.autotest.genThreads");
+        if (Config.lodThreads > 0)
+            return Config.lodThreads;
+        return autoWorkerCount();
+    }
+
+    public static int autoWorkerCount() {
         int cores = Runtime.getRuntime().availableProcessors();
         return Math.max(1, Math.min(4, cores - 3));
     }
 
+    /** Starts workers up to the configured count (if workers are in use). Fewer: the extra ones wait. */
+    public static synchronized void applyWorkerCount() {
+        if (workersStarted > 0)
+            startWorkers();
+    }
+
     private static synchronized void startWorkers() {
-        if (workersStarted)
-            return;
-        workersStarted = true;
-        for (int i = 0; i < workerCount(); i++) {
-            Thread t = new Thread(LodGenerator::workerLoop, "Neodymium LOD Generator #" + (i + 1));
+        for (int i = workersStarted; i < workerCount(); i++) {
+            int index = i;
+            Thread t = new Thread(() -> workerLoop(index), "Neodymium LOD Generator #" + (i + 1));
             t.setDaemon(true);
             t.setPriority(Thread.MIN_PRIORITY);
             t.start();
+            workersStarted = i + 1;
         }
     }
 
@@ -90,10 +102,12 @@ public final class LodGenerator {
         BiomeGenBase[] biomeBuf;
     }
 
-    private static void workerLoop() {
+    private static void workerLoop(int index) {
         Worker w = new Worker();
         while (true) {
             try {
+                while (index >= workerCount())
+                    Thread.sleep(500); // fewer threads configured now
                 available.acquire();
             } catch (InterruptedException e) {
                 return;

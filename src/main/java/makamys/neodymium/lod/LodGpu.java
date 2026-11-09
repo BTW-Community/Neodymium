@@ -1,5 +1,6 @@
 package makamys.neodymium.lod;
 
+import makamys.neodymium.config.Config;
 import makamys.neodymium.util.StagingUpload;
 import makamys.neodymium.util.Util;
 import org.lwjgl.BufferUtils;
@@ -34,9 +35,10 @@ public final class LodGpu {
      * itself stalls the driver for hundreds of ms once it is big.)
      */
     private static final int PAGE_VERTICES = 2 << 20;           // 48 MB
-    /** Pages there may be at most: 30% of the GPU's memory where the driver tells it, 1.1 to 3 GB. */
-    private int maxPages = 24;
-    private static final int MIN_PAGES = 24, MAX_PAGES_LIMIT = 64;
+    /** Pages there may be at most (see {@link #memoryLimitBytes}). */
+    private int maxPages = 4;
+    /** Whether a page allocation failed: the storage doesn't grow any more. */
+    private boolean outOfMemory;
 
     /**
      * Freed ranges wait a few frames before they are reused: the GPU may still be drawing the previous frames
@@ -106,16 +108,14 @@ public final class LodGpu {
         uIcons = glGetUniformLocation(program, "icons");
         iconTex = glGenTextures();
 
-        maxPages = MIN_PAGES;
-        try {
-            if (GLContext.getCapabilities().GL_NVX_gpu_memory_info) {
-                long totalKb = glGetInteger(0x9048); // GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
-                long pageBytes = (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES;
-                maxPages = (int) Math.max(MIN_PAGES, Math.min(MAX_PAGES_LIMIT, totalKb * 1024L * 3 / 10 / pageBytes));
-            }
-        } catch (Throwable ignored) {
-        }
-        addPage();
+        long pageBytes = (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES;
+        long limit = memoryLimitBytes();
+        maxPages = (int) Math.max(1, limit / pageBytes);
+        outOfMemory = false;
+        System.out.println("[Neodymium LOD] GPU memory for LOD terrain: up to " + (long) maxPages * pageBytes / (1 << 20) + " MB ("
+                + (Config.lodGpuMemoryMb > 0 ? "configured" : detectedMemoryInfo) + ")");
+        if (addPage() == null)
+            return false;
 
         timerSupported = GLContext.getCapabilities().OpenGL33
                 || GLContext.getCapabilities().GL_ARB_timer_query;
@@ -139,13 +139,59 @@ public final class LodGpu {
         return true;
     }
 
+    /** Smallest and largest automatic limit, and the share of the GPU's memory it is. */
+    private static final long AUTO_MIN_BYTES = 192L << 20, AUTO_MAX_BYTES = 3L << 30, FALLBACK_BYTES = 512L << 20;
+    private static final double AUTO_SHARE = 0.3;
+    private static String detectedMemoryInfo = "";
+
+    /**
+     * How much GPU memory the LOD vertex storage may take: as configured, or else 30% of the GPU's memory where
+     * the driver tells it (NVIDIA: total memory; AMD: free memory), 192 MB to 3 GB; 512 MB where it doesn't
+     * (Intel, Apple, others). Storage beyond the needs of the settings is never allocated.
+     */
+    private static long memoryLimitBytes() {
+        if (Config.lodGpuMemoryMb > 0)
+            return (long) Config.lodGpuMemoryMb << 20;
+        long kb = 0;
+        try {
+            if (GLContext.getCapabilities().GL_NVX_gpu_memory_info) {
+                kb = glGetInteger(0x9048); // GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+                detectedMemoryInfo = "30% of " + kb / 1024 + " MB";
+            } else if (GLContext.getCapabilities().GL_ATI_meminfo) {
+                IntBuffer info = BufferUtils.createIntBuffer(16);
+                glGetInteger(0x87FB, info); // VBO_FREE_MEMORY_ATI: total free, largest block, ... (KB)
+                kb = info.get(0);
+                detectedMemoryInfo = "30% of " + kb / 1024 + " MB free";
+            }
+        } catch (Throwable ignored) {
+        }
+        while (glGetError() != GL_NO_ERROR) ; // an unsupported query must not show up as someone else's error
+        if (kb <= 0) {
+            detectedMemoryInfo = "GPU memory unknown";
+            return FALLBACK_BYTES;
+        }
+        return Math.max(AUTO_MIN_BYTES, Math.min(AUTO_MAX_BYTES, (long) (kb * 1024L * AUTO_SHARE)));
+    }
+
+    /** Adds a page, or returns null if the driver can't allocate it (then the storage stops growing). */
     private Page addPage() {
+        if (outOfMemory)
+            return null;
         LodProf.count(LodProf.C_LOD_PAGES, 1);
         Page p = new Page();
         p.vbo = glGenBuffers();
+        while (glGetError() != GL_NO_ERROR) ; // only this allocation's error counts below
         glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
         glBufferData(GL_ARRAY_BUFFER, (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES, GL_DYNAMIC_DRAW);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
+        if (glGetError() == GL_OUT_OF_MEMORY) {
+            glDeleteBuffers(p.vbo);
+            outOfMemory = true;
+            maxPages = pages.size();
+            System.out.println("[Neodymium LOD] The GPU is out of memory: LOD storage stays at " + pages.size() * (PAGE_VERTICES
+                    * (long) LodMesher.VERTEX_BYTES >> 20) + " MB. Lower the LOD distance or detail.");
+            return null;
+        }
         p.free.put(0, PAGE_VERTICES);
         p.vao = glGenVertexArrays();
         setupVao(p);
@@ -204,6 +250,7 @@ public final class LodGpu {
     }
 
     public void destroy() {
+        StagingUpload.flush(); // never copy into a deleted (and maybe reused) buffer name
         if (program != 0)
             glDeleteProgram(program);
         for (Page p : pages) {
@@ -293,9 +340,8 @@ public final class LodGpu {
             return -1;
         for (int i = 0; i <= pages.size(); i++) {
             if (i == pages.size()) {
-                if (pages.size() >= maxPages)
+                if (pages.size() >= maxPages || addPage() == null)
                     return -1;
-                addPage();
             }
             Page p = pages.get(i);
             if (PAGE_VERTICES - p.used < n)
@@ -371,6 +417,7 @@ public final class LodGpu {
                      FloatBuffer proj, float offX, float offY, float offZ,
                      float[] fogColor, float fogStart, float fogEnd, int fogMode, float fogDensity, boolean fogEnabled,
                      int[] skyLightmap, int anchorChunkX, int anchorChunkZ, int camChunkX, int camChunkZ, float realFar) {
+        StagingUpload.flush();
         int n = nSlots;
         if (n == 0)
             return;
