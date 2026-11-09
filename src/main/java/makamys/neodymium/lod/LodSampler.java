@@ -70,7 +70,7 @@ public final class LodSampler {
                     y--;
             }
             // A snow layer is (meta + 1) / 8 high: more than half a block counts as a full block.
-            int surface = snowLayer ? (Block.snow != null && col.id(y) == Block.snow.blockID ? y : y + 1) + ((meta & 7) >= 4 ? 1 : 0) : y + 1;
+            int surface = snowLayer ? y + ((meta & 7) >= 4 ? 1 : 0) : y + 1;
             s.height[i] = (short) surface;
             s.block[i] = (short) id;
             s.meta[i] = (byte) meta;

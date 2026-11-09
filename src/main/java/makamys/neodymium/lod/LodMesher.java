@@ -8,7 +8,7 @@ import static makamys.neodymium.lod.LodMath.CELLS;
 import static makamys.neodymium.lod.LodMath.CELL_COUNT;
 
 // Vertex (24 bytes): position, color, aux color (water: sea floor), info: bits 0-15 icon, 16-17 axis
-// (top, x, z), 18 water, 20-23 sky light. Colors are unlit: the shader applies the game's lightmap.
+// (top, x, z), 18 water, 19 wall faces -x/-z, 20-23 sky light. Colors are unlit: the shader applies the lightmap.
 public final class LodMesher {
     public static final int VERTEX_BYTES = 24;
     private static final int UNKNOWN = -1;
@@ -46,7 +46,7 @@ public final class LodMesher {
             for (int i = 0; i < CELL_COUNT; i++) {
                 int ts = t.topState[i] & 0xFFFF, ss = t.sideState[i] & 0xFFFF;
                 topIcon[i] = (char) LodColors.topIcon(ts);
-                sideIcon[i] = (char) LodColors.sideIcon(ss);
+                sideIcon[i] = (char) LodColors.wallIcon(ts, ss);
                 water[i] = LodColors.isWaterState(ts);
                 int fs = LodColors.fillState(ss);
                 if (fs != ss) {
@@ -258,7 +258,11 @@ public final class LodMesher {
                 for (int b = 0; b < d; b++)
                     for (int a = 0; a < w; a++)
                         used[(j + b) * CELLS + i + a] = true;
-                float x0 = ox + i * c - eps, x1 = ox + (i + w) * c + eps, z0 = oz + j * c - eps, z1 = oz + (j + d) * c + eps;
+                // Overlap towards lower neighbors would stick out over their wall (flickering specks); walls reach up instead.
+                float x0 = ox + i * c - (sealed(in, L, h, i - 1, j, 0, 1, d) ? eps : 0);
+                float x1 = ox + (i + w) * c + (sealed(in, L, h, i + w, j, 0, 1, d) ? eps : 0);
+                float z0 = oz + j * c - (sealed(in, L, h, i, j - 1, 1, 0, w) ? eps : 0);
+                float z1 = oz + (j + d) * c + (sealed(in, L, h, i, j + d, 1, 0, w) ? eps : 0);
                 boolean water = L == groundLayer && in.water[k];
                 int info = L.topIcon[k] | (water ? 1 << 18 : 0) | lightBits(L == groundLayer ? groundLight[k] : 15);
                 int aux = water ? rgba(in.aux[k]) : 0;
@@ -282,11 +286,11 @@ public final class LodMesher {
             for (int line = 0; line < CELLS; line++) {
                 int runStart = -1, runTop = 0, runBottom = 0, runColor = 0, runIcon = 0, runAux = 0, runFill = 0, runFillIcon = 0;
                 int runDeep = 0, runDeepIcon = 0;
-                boolean runWater = false;
+                boolean runWater = false, runBorderWall = false;
                 int runLight = 15;
                 for (int pos = 0; pos <= CELLS; pos++) {
                     int top = 0, bottom = 0, col = 0, icon = 0, aux = 0, fill = 0, fillIcon = 0, deep = 0, deepIcon = 0;
-                    boolean face = false, water = false;
+                    boolean face = false, water = false, borderWall = false;
                     int light = 15;
                     if (pos < CELLS) {
                         int i = xFace ? line : pos;
@@ -300,6 +304,7 @@ public final class LodMesher {
                                 // A real neighbor chunk can be lower than its coarse LOD height: close the gap with a skirt wall.
                                 // Not for water: it would show through the real water.
                                 bottom = Math.max(0, top - 4 * c);
+                                borderWall = true;
                             }
                             bottom = Math.max(bottom, L.floor[k]);
                             if (bottom < top) {
@@ -317,25 +322,26 @@ public final class LodMesher {
                         }
                     }
                     if (runStart >= 0 && (!face || top != runTop || bottom != runBottom || col != runColor || icon != runIcon || water != runWater
-                            || light != runLight
+                            || light != runLight || borderWall != runBorderWall
                             || fill != runFill || fillIcon != runFillIcon || deep != runDeep || deepIcon != runDeepIcon)) {
                         int depthShade = Math.max(110, shade - Math.min(runTop - runBottom, 16) * 4);
-                        int axisBits = (xFace ? 1 : 2) << 16 | (runWater ? 1 << 18 : 0) | lightBits(runLight);
+                        int axisBits = (xFace ? 1 : 2) << 16 | (dir % 2 == 0 ? 1 << 19 : 0) | (runWater ? 1 << 18 : 0) | lightBits(runLight);
                         int auxRgba = runWater ? rgba(runAux) : 0;
                         int wh = runTop - runBottom;
-                        int s1 = (runFill != runColor || runFillIcon != runIcon) && wh > 1 ? runTop - 1 : runTop;
+                        int s1 = runFill != runColor || runFillIcon != runIcon ? Math.max(runBottom, runTop - 1) : runTop;
                         int s2 = runDeep != runFill || runDeepIcon != runFillIcon
                                 ? Math.max(runBottom, Math.min(s1, runTop - 3 - c)) : runBottom;
                         int sh1 = shade + (depthShade - shade) * (runTop - s1) / wh;
                         int sh2 = shade + (depthShade - shade) * (runTop - s2) / wh;
+                        float up = runBorderWall ? 0 : eps;
                         if (s1 < runTop)
-                            emitSide(dir, line, runStart, pos, s1, runTop, rgba(shadeColor(runColor, shade)),
+                            emitSide(dir, line, runStart, pos, s1, runTop + up, rgba(shadeColor(runColor, shade)),
                                     rgba(shadeColor(runColor, sh1)), auxRgba, runIcon | axisBits, ox, oz, c);
                         if (s2 < s1)
-                            emitSide(dir, line, runStart, pos, s2, s1, rgba(shadeColor(runFill, sh1)),
+                            emitSide(dir, line, runStart, pos, s2, s1 + (s1 == runTop ? up : 0), rgba(shadeColor(runFill, sh1)),
                                     rgba(shadeColor(runFill, sh2)), auxRgba, runFillIcon | axisBits, ox, oz, c);
                         if (runBottom < s2)
-                            emitSide(dir, line, runStart, pos, runBottom, s2, rgba(shadeColor(runDeep, sh2)),
+                            emitSide(dir, line, runStart, pos, runBottom, s2 + (s2 == runTop ? up : 0), rgba(shadeColor(runDeep, sh2)),
                                     rgba(shadeColor(runDeep, depthShade)), auxRgba, runDeepIcon | axisBits, ox, oz, c);
                         runStart = -1;
                     }
@@ -346,6 +352,7 @@ public final class LodMesher {
                         runColor = col;
                         runIcon = icon;
                         runWater = water;
+                        runBorderWall = borderWall;
                         runLight = light;
                         runAux = aux;
                         runFill = fill;
@@ -427,6 +434,16 @@ public final class LodMesher {
         return in.edges[3][i];
     }
 
+    /** Whether none of the n cells from (i, j) in steps of (di, dj) is lower than h. */
+    private static boolean sealed(Input in, Layer L, int h, int i, int j, int di, int dj, int n) {
+        for (int a = 0; a < n; a++) {
+            int nh = heightAt(in, L, i + a * di, j + a * dj);
+            if (nh == UNKNOWN || nh < h)
+                return false;
+        }
+        return true;
+    }
+
     private boolean mergeable(Input in, Layer L, int k, int other) {
         return !used[other] && L.present[other] && cornerAo[other] == 0 && L.h[other] == L.h[k]
                 && L.topColor[other] == L.topColor[k] && L.topIcon[other] == L.topIcon[k]
@@ -434,7 +451,7 @@ public final class LodMesher {
                 && in.water[other] == in.water[k] && (!in.water[k] || in.aux[other] == in.aux[k]);
     }
 
-    private void emitSide(int dir, int line, int from, int to, int bottomI, int top, int rgba, int rgbaBottom, int aux, int info,
+    private void emitSide(int dir, int line, int from, int to, int bottomI, float top, int rgba, int rgbaBottom, int aux, int info,
                           float ox, float oz, int c) {
         float bottom = bottomI - eps;
         switch (dir) {

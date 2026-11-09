@@ -174,6 +174,18 @@ public final class LodColors {
             }
         }
 
+        // Not any block's side icon, so not in the table yet
+        try {
+            Icon snowSide = Block.grass.iconSnowSide;
+            float[] d = snowSide == null || iconIds.containsKey(snowSide) ? null : analyzeIcon(atlas, w, h, snowSide, false);
+            if (d != null) {
+                iconIds.put(snowSide, icons.size());
+                icons.add(d);
+            }
+            Integer id = snowSide == null ? null : iconIds.get(snowSide);
+            t.snowSideIcon = id == null ? 0 : id;
+        } catch (Throwable ignored) {
+        }
         t.iconCount = icons.size();
         t.iconRect = new float[t.iconCount * 4];
         t.iconAvg = new float[t.iconCount * 4];
@@ -216,12 +228,8 @@ public final class LodColors {
             Icon snowSide = Block.grass.iconSnowSide;
             if (snowSide != null) {
                 float[] d = analyzeIcon(atlas, w, h, snowSide, false);
-                if (d != null) {
+                if (d != null)
                     t.snowSideColor = rgb(d[4], d[5], d[6]);
-                    Integer known = iconIds.get(snowSide);
-                    if (known != null)
-                        t.snowSideIcon = known;
-                }
             }
         } catch (Throwable ignored) {
         }
@@ -431,6 +439,15 @@ public final class LodColors {
     public static int sideIcon(int state) {
         Table t = table;
         return t != null && state > 0 && state < t.sideIcon.length ? t.sideIcon[state] : 0;
+    }
+
+    /** Side icon of the top block's wall: grass under snow shows its snowy side. */
+    public static int wallIcon(int topState, int sideState) {
+        Table t = table;
+        if (t != null && t.snowSideIcon != 0 && Block.snow != null && topState >> 4 == Block.snow.blockID
+                && Block.blocksList[sideState >> 4] instanceof BlockGrass)
+            return t.snowSideIcon;
+        return sideIcon(sideState);
     }
 
     public static float[][] iconData() {

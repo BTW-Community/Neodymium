@@ -19,7 +19,9 @@ import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ChunkTracker.class)
 public abstract class ChunkTrackerMixin implements ViewDistanceTracker {
@@ -50,6 +52,13 @@ public abstract class ChunkTrackerMixin implements ViewDistanceTracker {
     private void nd$unloadIfLoaded(ChunkProviderServer provider, int x, int z) {
         if (provider.chunkExists(x, z))
             provider.unloadChunksIfNotNearSpawn(x, z);
+    }
+
+    // Sending a deferred chunk's block updates would load it in the middle of update(); the client gets it whole later.
+    @Inject(method = "flagBlockForClientUpdate", at = @At("HEAD"), cancellable = true, remap = false)
+    private void nd$skipUnloaded(int x, int y, int z, CallbackInfo ci) {
+        if (!((ChunkTracker) (Object) this).worldServer.theChunkProviderServer.chunkExists(x >> 4, z >> 4))
+            ci.cancel();
     }
 
     // Each player watches the square of this radius around its managed chunk: add or remove the difference.

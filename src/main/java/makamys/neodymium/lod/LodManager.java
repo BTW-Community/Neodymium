@@ -347,13 +347,16 @@ public final class LodManager {
         }
     }
 
-    public static void markRealChunkDrawn(int cx, int cz, boolean complete) {
+    /** Mask values: 255 complete, 128 partly built but its water is drawn (LOD water defers to it), 1 partly built. */
+    public static void markRealChunkDrawn(int cx, int cz, boolean complete, boolean translucent) {
         LodManager m = instance;
         if (m == null)
             return;
         int i = (cz & 255) << 8 | (cx & 255);
         if (complete)
             m.frameMask[i] = (byte) 255;
+        else if (translucent && m.frameMask[i] != (byte) 255)
+            m.frameMask[i] = (byte) 128;
         else if (m.frameMask[i] == 0)
             m.frameMask[i] = 1;
     }
@@ -367,9 +370,10 @@ public final class LodManager {
             byte v = m.frameMask[i];
             if (v == (byte) 255)
                 full++;
-            else if (v == 1) {
+            else if (v == 1 || v == (byte) 128) {
                 partial++;
-                m.frameMask[i] = 0;
+                if (v == 1)
+                    m.frameMask[i] = 0;
             }
         }
         m.statMaskFull = full;

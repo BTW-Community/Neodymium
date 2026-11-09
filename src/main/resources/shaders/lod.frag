@@ -27,9 +27,13 @@ void main()
     uint axis = (Info >> 16) & 3u;
     vec2 p = axis == 0u ? APos.xz : (axis == 1u ? vec2(APos.z, -APos.y) : vec2(APos.x, -APos.y));
     vec2 gx = dFdx(p), gy = dFdy(p);
-    ivec2 chunk = ivec2(floor(APos.xz / 16.0)) + anchorChunk;
+    // look the mask up just inside the wall's own cell, not randomly either side.
+    float inward = (Info & (1u << 19)) != 0u ? 0.05 : -0.05;
+    vec2 maskPos = APos.xz + (axis == 1u ? vec2(inward, 0.0) : axis == 2u ? vec2(0.0, inward) : vec2(0.0));
+    ivec2 chunk = ivec2(floor(maskPos / 16.0)) + anchorChunk;
     ivec2 d = abs(chunk - camChunk);
-    bool masked = max(d.x, d.y) < 120 && ViewDepth < realFar && texelFetch(mask, chunk & 255, 0).r > 0.5;
+    float real = max(d.x, d.y) < 120 && ViewDepth < realFar ? texelFetch(mask, chunk & 255, 0).r : 0.0;
+    bool masked = real > 0.75 || water && real > 0.25;
 
     vec3 col;
     if (masked) {

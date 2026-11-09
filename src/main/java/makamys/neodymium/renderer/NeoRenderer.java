@@ -305,7 +305,7 @@ public class NeoRenderer {
                         int meshes = mesh.writeToIndexBuffer(mem.piFirst, mem.piCount, eyePosXTDiv, eyePosYTDiv, eyePosZTDiv, mem.pass);
                         if (lodActive && meshes > 0)
                             LodManager.markRealChunkDrawn(mesh.chunkX(), mesh.chunkZ(),
-                                    neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).realComplete);
+                                    neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).realComplete, mem.pass == 1);
                         if (shadowPass) {
                             renderedMeshesShadow += meshes;
                         } else {
