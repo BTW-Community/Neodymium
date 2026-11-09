@@ -33,6 +33,8 @@ public final class LodGenerator {
     private static final byte[] metas = new byte[32768];
     private static final byte[] biomeIds = new byte[256];
     private static BiomeGenBase[] biomeBuf;
+    /** Smoothed time to generate one chunk (server thread). */
+    private static double avgChunkNanos = 2_000_000;
 
     private LodGenerator() {}
 
@@ -52,6 +54,21 @@ public final class LodGenerator {
      * under ~40 of its 50 ms), at most {@code lodGenBudgetMs}.
      */
     public static void onServerTick(MinecraftServer server, long tickStartNanos) {
+        long genStart = System.nanoTime();
+        int before = generated.intValue();
+        try {
+            generate(server, tickStartNanos);
+        } finally {
+            if (LodProf.ENABLED) {
+                long end = System.nanoTime();
+                if (end - tickStartNanos > 50_000_000L)
+                    System.out.println(String.format("[Neodymium LOD] slow server tick %.1f ms (ended %s): lod generation %.1f ms (%d chunks)",
+                            (end - tickStartNanos) / 1e6, java.time.LocalTime.now(), (end - genStart) / 1e6, generated.intValue() - before));
+            }
+        }
+    }
+
+    private static void generate(MinecraftServer server, long tickStartNanos) {
         if (queue.isEmpty())
             return;
         LodManager t = target;
@@ -70,11 +87,13 @@ public final class LodGenerator {
             fastGenerator = null;
         }
         long start = System.nanoTime();
-        long idle = 40_000_000L - (start - tickStartNanos);
-        long budget = Math.min(Math.max(0, Config.lodGenBudgetMs) * 1_000_000L, Math.max(2_000_000L, idle));
+        // Only the idle part of the tick: the whole tick stays under ~35 of its 50 ms, and a chunk is only
+        // started if one usually fits in what is left (a tick over 50 ms makes the server fall behind).
+        long idle = 35_000_000L - (start - tickStartNanos);
+        long budget = Math.min(Math.max(0, Config.lodGenBudgetMs) * 1_000_000L, Math.max(1_000_000L, idle));
         int currentEpoch = epoch;
         long[] req;
-        while (System.nanoTime() - start < budget && (req = queue.poll()) != null) {
+        while (System.nanoTime() - start + (long) avgChunkNanos < budget && (req = queue.poll()) != null) {
             queued.decrementAndGet();
             if ((int) req[1] != currentEpoch)
                 continue;
@@ -87,7 +106,9 @@ public final class LodGenerator {
                 e.printStackTrace();
                 s = null;
             }
-            generationNanos.addAndGet(System.nanoTime() - t0);
+            long took = System.nanoTime() - t0;
+            generationNanos.addAndGet(took);
+            avgChunkNanos = avgChunkNanos * 0.9 + Math.min(took, 50_000_000L) * 0.1;
             generated.incrementAndGet();
             t.offerSample(s, req[0], currentEpoch);
         }

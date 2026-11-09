@@ -133,10 +133,15 @@ public class NeoRenderer {
             if (isFirstPass && !Compat.keepRenderListLogic() && !Compat.isFalseTweaksModPresent())
                 updateRenderGlobalStats();
 
-            if (opaquePass && !isShadowPass && !Compat.isOptiFineShadersEnabled())
+            if (opaquePass && !isShadowPass && !Compat.isOptiFineShadersEnabled()) {
+                makamys.neodymium.lod.LodProf.gpuMark(makamys.neodymium.lod.LodProf.M_LOD_START);
                 LodManager.render(modelView, projBuf, eyePosX, eyePosY, eyePosZ);
+                makamys.neodymium.lod.LodProf.gpuMark(makamys.neodymium.lod.LodProf.M_LOD_END);
+            }
 
             rendered = render(renderPass, alpha);
+            if (!isShadowPass)
+                makamys.neodymium.lod.LodProf.gpuMark(opaquePass ? makamys.neodymium.lod.LodProf.M_REAL0_END : makamys.neodymium.lod.LodProf.M_REAL1_END);
         }
 
         isFirstPass = false;

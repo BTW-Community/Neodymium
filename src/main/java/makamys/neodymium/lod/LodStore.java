@@ -31,7 +31,7 @@ public final class LodStore {
         }
     }
 
-    public final HashMap<Long, LodTile> tiles = new HashMap<>();
+    public final LongObjMap<LodTile> tiles = new LongObjMap<>(1 << 16);
     public final HashMap<Long, Region> regions = new HashMap<>();
     /** Called when a region is created and needs to be loaded from disk (or marked loaded). */
     private final Consumer<Region> regionLoader;
@@ -74,6 +74,7 @@ public final class LodStore {
             tiles.put(key, t);
             Region r = regionFor(level, tx, tz);
             r.tiles.add(t);
+            t.region = r;
         }
         t.lastUsedMs = now;
         return t;
@@ -89,6 +90,10 @@ public final class LodStore {
         LodTile p = tiles.get(tileKey(t.level + 1, t.tx >> 1, t.tz >> 1));
         if (p == null || p.known == 0)
             return false;
+        if (t.seededParent == p && t.seededParentVersion == p.dataVersion)
+            return false;
+        t.seededParent = p;
+        t.seededParentVersion = p.dataVersion;
         int oi = (t.tx & 1) * (CELLS / 2), oj = (t.tz & 1) * (CELLS / 2);
         int changed = 0;
         for (int j = 0; j < CELLS; j++) {
@@ -523,6 +528,7 @@ public final class LodStore {
                 t = new LodTile(d.level, d.tx, d.tz);
                 tiles.put(t.key, t);
                 r.tiles.add(t);
+                t.region = r;
                 t.lastUsedMs = now;
             }
             boolean changed = false;

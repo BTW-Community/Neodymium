@@ -144,12 +144,16 @@ public class GPUMemoryManager {
         piCount.limit(piCount.capacity());
     }
 
+    /** Bytes the incremental compaction may move per run: big bursts of buffer copies stall the GPU. */
+    private static final long GC_MAX_BYTES = 1L << 20;
+
     public void runGC(boolean full) {
         var moved = 0;
+        var movedBytes = 0L;
         var timesReachedEnd = 0;
         var checksLeft = sentMeshes.size();
 
-        while ((!full && moved < 32 && checksLeft > 0) || full && timesReachedEnd < 2 && !sentMeshes.isEmpty()) {
+        while ((!full && moved < 32 && movedBytes < GC_MAX_BYTES && checksLeft > 0) || full && timesReachedEnd < 2 && !sentMeshes.isEmpty()) {
             checksLeft--;
             nextMesh++;
             if (nextMesh >= sentMeshes.size()) {
@@ -161,6 +165,7 @@ public class GPUMemoryManager {
             if (mesh.gpuStatus == GPUStatus.SENT) {
                 var offset = nextMesh == 0 ? 0 : sentMeshes.get(nextMesh - 1).getEnd();
                 if (mesh.offset != offset) {
+                    movedBytes += mesh.bufferSize();
                     moveMeshInVBO(mesh, offset);
                     moved++;
                 }
@@ -261,6 +266,8 @@ public class GPUMemoryManager {
         if (bytes.remaining() == 0)
             return;
 
+        makamys.neodymium.lod.LodProf.count(makamys.neodymium.lod.LodProf.C_REAL_UPLOAD, bytes.remaining());
+        makamys.neodymium.lod.LodProf.count(makamys.neodymium.lod.LodProf.C_REAL_UPLOADS, 1);
         glBindBuffer(GL_ARRAY_BUFFER, VBO);
         glBufferSubData(GL_ARRAY_BUFFER, offset, bytes);
         glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
@@ -270,11 +277,20 @@ public class GPUMemoryManager {
         if (sizeBytes == 0)
             return;
 
+        makamys.neodymium.lod.LodProf.count(makamys.neodymium.lod.LodProf.C_REAL_MOVE, sizeBytes);
         var targetEndBytes = targetOffsetBytes + sizeBytes;
         var sourceEndBytes = sourceOffsetBytes + sizeBytes;
 
         glBindBuffer(GL_ARRAY_BUFFER, VBO);
-        if (sourceOffsetBytes <= targetEndBytes && sourceEndBytes >= targetOffsetBytes) {
+        long gap = sourceOffsetBytes - targetOffsetBytes;
+        if (gap > 0 && gap < sizeBytes && gap * 8 >= sizeBytes) {
+            // Sliding down by less than the size: copy front to back in pieces of the gap, none of which
+            // overlaps its source, instead of a round trip through the copy buffer.
+            for (long done = 0; done < sizeBytes; done += gap) {
+                long n = Math.min(gap, sizeBytes - done);
+                glCopyBufferSubData(GL_ARRAY_BUFFER, GL_ARRAY_BUFFER, sourceOffsetBytes + done, targetOffsetBytes + done, n);
+            }
+        } else if (sourceOffsetBytes <= targetEndBytes && sourceEndBytes >= targetOffsetBytes) {
             prepareCopyBuffer(sizeBytes);
                     
             glBindBuffer(GL_COPY_WRITE_BUFFER, copyBuffer);

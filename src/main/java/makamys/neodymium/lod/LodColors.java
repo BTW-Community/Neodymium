@@ -69,8 +69,10 @@ public final class LodColors {
         int texId = tex.getGlTextureId();
         if (table != null && texId == builtForTexture)
             return;
+        long t0 = System.nanoTime();
         table = build(texId);
         builtForTexture = texId;
+        System.out.println(String.format("[Neodymium LOD] Built block colors for atlas %d in %.1f ms", texId, (System.nanoTime() - t0) / 1e6));
         version++;
     }
 
@@ -328,10 +330,57 @@ public final class LodColors {
         return (1f - f) / (f * 3f + 1f);
     }
 
+    /**
+     * Daylight brightness of each sky light level relative to full sky light, as the real terrain's
+     * lightmap shows it: the light curve, then the gamma ("Brightness") setting, which brightens dim light a
+     * lot (with "Bright", light level 9 is ~75% instead of ~30%). LOD terrain is multiplied by the full
+     * sky light color in the shader, so only the ratio is needed here.
+     */
+    private static volatile float[] skyCurve = rawCurve();
+    private static volatile int gammaKey = -1;
+
+    private static float[] rawCurve() {
+        float[] c = new float[16];
+        for (int i = 0; i < 16; i++)
+            c[i] = brightness(i);
+        return c;
+    }
+
+    /** Quantized gamma setting the LOD colors are built for (colors are cached, so small changes are ignored). */
+    public static int gammaKey(float gamma) {
+        return Math.round(Math.max(0f, Math.min(1f, gamma)) * 20f);
+    }
+
+    public static int gammaKey() {
+        return gammaKey;
+    }
+
+    /**
+     * Rebuilds the curve for a gamma setting, following {@code EntityRenderer.updateLightmap} at full daylight
+     * without block light. {@code table} is the world's light brightness table (null: vanilla's).
+     */
+    public static void setLighting(int gammaKey, float[] table) {
+        float gamma = gammaKey / 20f;
+        float[] c = new float[16];
+        for (int i = 0; i < 16; i++) {
+            float sky = table != null && table.length == 16 ? table[i] : brightness(i);
+            float v = sky * 0.96f + 0.03f;
+            float inv = 1f - v;
+            v = v * (1f - gamma) + (1f - inv * inv * inv * inv) * gamma;
+            c[i] = Math.max(0f, Math.min(1f, v * 0.96f + 0.03f));
+        }
+        float full = Math.max(1e-3f, c[15]);
+        for (int i = 0; i < 16; i++)
+            c[i] = Math.min(1f, c[i] / full);
+        skyCurve = c;
+        LodColors.gammaKey = gammaKey;
+    }
+
     /** The sea floor as seen through water: its top color, lit by the skylight left at that depth. */
     public static int floorColor(int depth, int floorId, int floorMeta, int biome) {
         int c = floorId > 0 ? topColor(floorId, floorMeta, biome) : 0xFF303030;
-        float b = brightness(Math.max(0, 15 - 3 * depth));
+        int opacity = Block.waterStill != null ? Block.lightOpacity[Block.waterStill.blockID] : 3;
+        float b = lightBrightness(15 - opacity * depth);
         return scale(c, b);
     }
 
@@ -397,9 +446,19 @@ public final class LodColors {
         return rgb((r + (luma - r) * amount) / 255f, (g + (luma - g) * amount) / 255f, (b + (luma - b) * amount) / 255f);
     }
 
-    /** Vanilla's light level -> brightness curve, 1 at full light. */
+    /** Brightness of a sky light level as the real terrain shows it (see {@link #setLighting}), 1 at full light. */
     public static float lightBrightness(int light) {
-        return brightness(Math.max(0, Math.min(15, light)));
+        return skyCurve[Math.max(0, Math.min(15, light))];
+    }
+
+    /**
+     * Huge and small jungle trees are generated with vines on most of their trunk faces, so from afar their
+     * trunks are mostly green: blend the bark with the (vine-like) crown color.
+     */
+    public static int trunkColor(int logState, int barkColor, int crownColor) {
+        if (Block.wood != null && logState >> 4 == Block.wood.blockID && (logState & 3) == 3 && crownColor != 0)
+            return lerp(barkColor, crownColor, 0.55f);
+        return barkColor;
     }
 
     public static boolean isWaterState(int state) {

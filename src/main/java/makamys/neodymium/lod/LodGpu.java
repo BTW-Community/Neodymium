@@ -6,6 +6,7 @@ import org.lwjgl.BufferUtils;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -23,8 +24,12 @@ import static org.lwjgl.opengl.GL33.GL_TIME_ELAPSED;
 /** GPU resources of the LOD renderer: vertex storage, shader, real-chunk mask. Client (GL) thread only. */
 public final class LodGpu {
     public static final int MASK_SIZE = 256;
-    private static final int INITIAL_VERTICES = 2 << 20;        // 32 MB
-    private static final int MAX_VERTICES = 64 << 20;           // 1 GB
+    /**
+     * Vertex storage comes in fixed-size pages, added as needed. (A single buffer that doubles and copies
+     * itself stalls the driver for hundreds of ms once it is big.)
+     */
+    private static final int PAGE_VERTICES = 2 << 20;           // 48 MB
+    private static final int MAX_PAGES = 24;                     // ~1.1 GB
 
     private int program;
     private int uModelView, uProj, uRenderOffset, uFogColor, uFogStartEnd, uFogMode, uFogDensity, uSkyLight,
@@ -34,11 +39,14 @@ public final class LodGpu {
     private int iconTex;
     private int iconTexVersion = -1;
 
-    private int vao, vbo;
-    private int capacity;   // in vertices
-    private int used;       // in vertices
-    /** Free ranges, start -> length (in vertices). */
-    private final TreeMap<Integer, Integer> free = new TreeMap<>();
+    private static final class Page {
+        int vao, vbo;
+        int used;   // in vertices
+        /** Free ranges, start -> length (in vertices). */
+        final TreeMap<Integer, Integer> free = new TreeMap<>();
+    }
+
+    private final List<Page> pages = new ArrayList<>();
 
     private int maskTex;
     final byte[] mask = new byte[MASK_SIZE * MASK_SIZE];
@@ -48,6 +56,7 @@ public final class LodGpu {
     private ByteBuffer staging = BufferUtils.createByteBuffer(256 * 1024);
     private IntBuffer firsts = BufferUtils.createIntBuffer(4096);
     private IntBuffer counts = BufferUtils.createIntBuffer(4096);
+    private int[] pageStart = new int[0], pagePos = new int[0];
     private final FloatBuffer projBuf = BufferUtils.createFloatBuffer(16);
 
     // GPU timing of the LOD pass (ping-pong queries, read a frame late so they never stall)
@@ -79,14 +88,7 @@ public final class LodGpu {
         uIcons = glGetUniformLocation(program, "icons");
         iconTex = glGenTextures();
 
-        capacity = INITIAL_VERTICES;
-        vbo = glGenBuffers();
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, (long) capacity * LodMesher.VERTEX_BYTES, GL_DYNAMIC_DRAW);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
-        free.put(0, capacity);
-        vao = glGenVertexArrays();
-        setupVao();
+        addPage();
 
         timerSupported = org.lwjgl.opengl.GLContext.getCapabilities().OpenGL33
                 || org.lwjgl.opengl.GLContext.getCapabilities().GL_ARB_timer_query;
@@ -110,9 +112,23 @@ public final class LodGpu {
         return true;
     }
 
-    private void setupVao() {
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    private Page addPage() {
+        LodProf.count(LodProf.C_LOD_PAGES, 1);
+        Page p = new Page();
+        p.vbo = glGenBuffers();
+        glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+        glBufferData(GL_ARRAY_BUFFER, (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        p.free.put(0, PAGE_VERTICES);
+        p.vao = glGenVertexArrays();
+        setupVao(p);
+        pages.add(p);
+        return p;
+    }
+
+    private static void setupVao(Page p) {
+        glBindVertexArray(p.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 3, GL_FLOAT, false, LodMesher.VERTEX_BYTES, 0);
         glEnableVertexAttribArray(1);
@@ -163,10 +179,11 @@ public final class LodGpu {
     public void destroy() {
         if (program != 0)
             glDeleteProgram(program);
-        if (vao != 0)
-            glDeleteVertexArrays(vao);
-        if (vbo != 0)
-            glDeleteBuffers(vbo);
+        for (Page p : pages) {
+            glDeleteVertexArrays(p.vao);
+            glDeleteBuffers(p.vbo);
+        }
+        pages.clear();
         if (maskTex != 0)
             glDeleteTextures(maskTex);
         if (iconTex != 0)
@@ -177,17 +194,18 @@ public final class LodGpu {
             glDeleteQueries(queries[0]);
             glDeleteQueries(queries[1]);
         }
-        program = vao = vbo = maskTex = 0;
-        free.clear();
-        used = 0;
+        program = maskTex = 0;
     }
 
     public long usedBytes() {
-        return (long) used * LodMesher.VERTEX_BYTES;
+        long n = 0;
+        for (Page p : pages)
+            n += p.used;
+        return n * LodMesher.VERTEX_BYTES;
     }
 
     public long capacityBytes() {
-        return (long) capacity * LodMesher.VERTEX_BYTES;
+        return (long) pages.size() * PAGE_VERTICES * LodMesher.VERTEX_BYTES;
     }
 
     /** Uploads a built mesh for a tile, replacing its previous mesh. */
@@ -200,7 +218,7 @@ public final class LodGpu {
             t.gpuVertexCount = 0;
             return true;
         }
-        int first = allocate(r.vertexCount);
+        int first = allocate(t, r.vertexCount);
         if (first < 0)
             return false;
         if (staging.capacity() < r.data.length)
@@ -208,8 +226,9 @@ public final class LodGpu {
         staging.clear();
         staging.put(r.data);
         staging.flip();
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, pages.get(t.gpuPage).vbo);
         glBufferSubData(GL_ARRAY_BUFFER, (long) first * LodMesher.VERTEX_BYTES, staging);
+        LodProf.count(LodProf.C_LOD_UPLOAD, r.data.length);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         t.gpuFirstVertex = first;
         t.gpuVertexCount = r.vertexCount;
@@ -218,32 +237,44 @@ public final class LodGpu {
 
     /** Frees a tile's GPU storage. */
     public void release(LodTile t) {
-        if (t.gpuFirstVertex >= 0 && t.gpuFirstVertex != Integer.MAX_VALUE && t.gpuVertexCount > 0)
-            freeRange(t.gpuFirstVertex, t.gpuVertexCount);
+        if (t.gpuFirstVertex >= 0 && t.gpuFirstVertex != Integer.MAX_VALUE && t.gpuVertexCount > 0
+                && t.gpuPage < pages.size())
+            freeRange(pages.get(t.gpuPage), t.gpuFirstVertex, t.gpuVertexCount);
         t.gpuFirstVertex = -1;
         t.gpuVertexCount = 0;
     }
 
-    private int allocate(int n) {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            for (Map.Entry<Integer, Integer> e : free.entrySet()) {
+    /** Allocates {@code n} vertices for a tile (sets its page), or returns -1 if the storage is full. */
+    private int allocate(LodTile t, int n) {
+        if (n > PAGE_VERTICES)
+            return -1;
+        for (int i = 0; i <= pages.size(); i++) {
+            if (i == pages.size()) {
+                if (pages.size() >= MAX_PAGES)
+                    return -1;
+                addPage();
+            }
+            Page p = pages.get(i);
+            if (PAGE_VERTICES - p.used < n)
+                continue;
+            for (Map.Entry<Integer, Integer> e : p.free.entrySet()) {
                 if (e.getValue() >= n) {
                     int start = e.getKey(), len = e.getValue();
-                    free.remove(start);
+                    p.free.remove(start);
                     if (len > n)
-                        free.put(start + n, len - n);
-                    used += n;
+                        p.free.put(start + n, len - n);
+                    p.used += n;
+                    t.gpuPage = i;
                     return start;
                 }
             }
-            if (!grow())
-                return -1;
         }
         return -1;
     }
 
-    private void freeRange(int start, int n) {
-        used -= n;
+    private static void freeRange(Page p, int start, int n) {
+        p.used -= n;
+        TreeMap<Integer, Integer> free = p.free;
         Map.Entry<Integer, Integer> lower = free.floorEntry(start);
         if (lower != null && lower.getKey() + lower.getValue() == start) {
             start = lower.getKey();
@@ -256,26 +287,6 @@ public final class LodGpu {
             n += nextLen;
         }
         free.put(start, n);
-    }
-
-    private boolean grow() {
-        if (capacity >= MAX_VERTICES)
-            return false;
-        int newCap = Math.min(MAX_VERTICES, capacity * 2);
-        int nb = glGenBuffers();
-        glBindBuffer(GL_COPY_WRITE_BUFFER, nb);
-        glBufferData(GL_COPY_WRITE_BUFFER, (long) newCap * LodMesher.VERTEX_BYTES, GL_DYNAMIC_DRAW);
-        glBindBuffer(GL_COPY_READ_BUFFER, vbo);
-        glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, 0, 0, (long) capacity * LodMesher.VERTEX_BYTES);
-        glBindBuffer(GL_COPY_READ_BUFFER, 0);
-        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
-        glDeleteBuffers(vbo);
-        vbo = nb;
-        freeRange(capacity, newCap - capacity);
-        used += newCap - capacity; // freeRange subtracted it
-        capacity = newCap;
-        setupVao();
-        return true;
     }
 
     /** Uploads the icon table (3 rows of RGBA32F: rect, effective average, opaque average) when it changed. */
@@ -325,16 +336,6 @@ public final class LodGpu {
             firsts = BufferUtils.createIntBuffer(Integer.highestOneBit(n) << 1);
             counts = BufferUtils.createIntBuffer(firsts.capacity());
         }
-        firsts.clear();
-        counts.clear();
-        for (LodTile t : tiles) {
-            if (t.gpuVertexCount > 0) {
-                firsts.put(t.gpuFirstVertex);
-                counts.put(t.gpuVertexCount);
-            }
-        }
-        firsts.flip();
-        counts.flip();
 
         boolean cull = glIsEnabled(GL_CULL_FACE);
         boolean blend = glIsEnabled(GL_BLEND);
@@ -395,8 +396,39 @@ public final class LodGpu {
         int prevAtlas = glGetInteger(GL_TEXTURE_BINDING_2D);
         glBindTexture(GL_TEXTURE_2D, LodColors.atlasTexture());
 
-        glBindVertexArray(vao);
-        glMultiDrawArrays(GL_TRIANGLES, firsts, counts);
+        // One pass: the draws of each page are laid out contiguously (counting sort by page).
+        int np = pages.size();
+        if (pageStart.length < np + 1)
+            pageStart = new int[np + 1];
+        java.util.Arrays.fill(pageStart, 0, np + 1, 0);
+        for (LodTile t : tiles)
+            if (t.gpuVertexCount > 0 && t.gpuPage < np)
+                pageStart[t.gpuPage + 1]++;
+        for (int pi = 0; pi < np; pi++)
+            pageStart[pi + 1] += pageStart[pi];
+        firsts.clear();
+        counts.clear();
+        if (pagePos.length < np)
+            pagePos = new int[np];
+        System.arraycopy(pageStart, 0, pagePos, 0, np);
+        for (LodTile t : tiles) {
+            if (t.gpuVertexCount > 0 && t.gpuPage < np) {
+                int at = pagePos[t.gpuPage]++;
+                firsts.put(at, t.gpuFirstVertex);
+                counts.put(at, t.gpuVertexCount);
+            }
+        }
+        for (int pi = 0; pi < np; pi++) {
+            int from = pageStart[pi], to = pageStart[pi + 1];
+            if (from == to)
+                continue;
+            firsts.limit(to).position(from);
+            counts.limit(to).position(from);
+            glBindVertexArray(pages.get(pi).vao);
+            glMultiDrawArrays(GL_TRIANGLES, firsts, counts);
+            firsts.limit(firsts.capacity());
+            counts.limit(counts.capacity());
+        }
         glBindVertexArray(0);
         if (timerSupported && !queryIssued[q]) {
             glEndQuery(GL_TIME_ELAPSED);

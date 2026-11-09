@@ -50,11 +50,20 @@ public final class LodTile {
     public long lastMeshBuildMs;
 
     public long lastUsedMs;
+    /** The region this tile belongs to (tiles are removed together with their region). */
+    public LodStore.Region region;
+    /** Distance from the camera at the last selection (client thread). */
+    public double selDist;
+    /** The parent tile (and its data version) this tile was last seeded from: nothing new to copy if unchanged. */
+    LodTile seededParent;
+    int seededParentVersion;
     /** Fully hidden by real chunk meshes this selection; not meshed or drawn. */
     public boolean covered;
 
     // GPU state (managed by LodGpu)
     public int gpuFirstVertex = -1;
+    /** Index of the vertex buffer page holding the mesh. */
+    public int gpuPage;
     public int gpuVertexCount;
     public int gpuBytes;
     public int meshMinY, meshMaxY;

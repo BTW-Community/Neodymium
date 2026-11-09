@@ -78,7 +78,7 @@ public final class LodMesher {
                 if ((flags[i] & LodTile.TRUNK) != 0) {
                     int ls = LodColors.logState(ts, ss);
                     trunkIcon[i] = (char) LodColors.sideIcon(ls);
-                    trunkColor[i] = LodColors.sideColor(ls >> 4, ls & 15, 0);
+                    trunkColor[i] = LodColors.trunkColor(ls, LodColors.sideColor(ls >> 4, ls & 15, 0), t.color[i]);
                 }
             }
             this.edges = edges;

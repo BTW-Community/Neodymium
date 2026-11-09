@@ -57,6 +57,11 @@ public class AutoTest {
     private static final int SHOT_EVERY = Integer.getInteger("neodymium.autotest.shotEvery", 0);
     private static final float MOVE_SPEED = Float.parseFloat(System.getProperty("neodymium.autotest.moveSpeed", "0"));
     private static final String WORLD = "ndautotest";
+    /**
+     * {@code -Dneodymium.autotest.wiggle=true}: while flying, spin the camera (yaw), swing it between looking
+     * up and down (pitch), and move up and down between y 80 and 220, like a player looking around quickly.
+     */
+    private static final boolean WIGGLE = Boolean.getBoolean("neodymium.autotest.wiggle");
 
     private static final int GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048;
     private static final int GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
@@ -157,8 +162,12 @@ public class AutoTest {
                 keepFlying(mc);
                 if (SHOT_EVERY > 0 && stateTicks % SHOT_EVERY == 0)
                     screenshot(mc, "ndautotest-" + location + "-" + stateTicks / SHOT_EVERY + ".png");
-                if (MOVE_SPEED > 0 && stateTicks > 40 && mc.thePlayer != null)
-                    mc.thePlayer.setPosition(mc.thePlayer.posX + MOVE_SPEED / 20.0, mc.thePlayer.posY, mc.thePlayer.posZ);
+                if (MOVE_SPEED > 0 && stateTicks > 40 && mc.thePlayer != null) {
+                    double y = mc.thePlayer.posY;
+                    if (WIGGLE)
+                        y = 150 + 70 * Math.sin(stateTicks / 20.0 * 2 * Math.PI / 12.0);
+                    mc.thePlayer.setPosition(mc.thePlayer.posX + MOVE_SPEED / 20.0, y, mc.thePlayer.posZ);
+                }
                 if (stateTicks >= DWELL[location]) {
                     sample(mc, "loc" + location + "-end");
                     screenshot(mc, "ndautotest-" + location + ".png");
@@ -234,6 +243,15 @@ public class AutoTest {
         if (mc.thePlayer != null) {
             mc.thePlayer.capabilities.allowFlying = true;
             mc.thePlayer.capabilities.isFlying = true;
+            if (WIGGLE && state == State.AT_LOCATION && stateTicks > 40) {
+                double s = stateTicks / 20.0;
+                // 150 degrees per second around, and between 50 degrees up and 70 down every 3 seconds.
+                mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYaw;
+                mc.thePlayer.prevRotationPitch = mc.thePlayer.rotationPitch;
+                mc.thePlayer.rotationYaw = mc.thePlayer.rotationYawHead = (float) (-90 + 150 * s);
+                mc.thePlayer.rotationPitch = (float) (10 + 60 * Math.sin(s * 2 * Math.PI / 3.0));
+                return;
+            }
             // Look east, slightly down, so far terrain is in view.
             mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYawHead = -90f;
             mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = PITCH;
@@ -315,6 +333,17 @@ public class AutoTest {
     private static void finish(Minecraft mc, String reason) {
         finished = true;
         log("FINISHED: " + reason);
+        if (recording != null) {
+            try {
+                java.nio.file.Path path = new File(JFR).toPath();
+                recording.dump(path);
+                log("JFR recording written to " + path);
+            } catch (Exception e) {
+                log("JFR dump failed: " + e);
+            }
+            recording.close();
+            recording = null;
+        }
         if (out != null) {
             out.close();
             out = null;
@@ -322,8 +351,22 @@ public class AutoTest {
         mc.shutdown();
     }
 
+    /** {@code -Dneodymium.autotest.jfr=<file>}: record a Java Flight Recording (CPU samples every 2 ms) of the run. */
+    private static final String JFR = System.getProperty("neodymium.autotest.jfr");
+    private static jdk.jfr.Recording recording;
+
     private static void open(Minecraft mc) {
         startNanos = System.nanoTime();
+        if (JFR != null) {
+            try {
+                recording = new jdk.jfr.Recording(jdk.jfr.Configuration.getConfiguration("profile"));
+                recording.enable("jdk.ExecutionSample").withPeriod(java.time.Duration.ofMillis(2));
+                recording.start();
+                log("JFR recording started");
+            } catch (Exception e) {
+                log("JFR start failed: " + e);
+            }
+        }
         try {
             out = new PrintWriter(new FileWriter(new File(mc.mcDataDir, "ndautotest.log")), true);
         } catch (IOException e) {

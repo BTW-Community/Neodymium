@@ -49,7 +49,11 @@ public final class LodManager {
     private final int epoch;
     private final File cacheDir;  // null = no disk cache
     private final File saveDir;   // null = no world save access (multiplayer)
+    /** Reads saved chunks (IO thread only); null without world save access. */
+    private final LodSavedChunks savedChunks;
     private final boolean canGenerate;
+    /** Gamma setting the colors are built for ({@link LodColors#gammaKey(float)}); part of the cache's identity. */
+    private final int gammaKey;
 
     final LodStore store;
     private final LodGpu gpu = new LodGpu();
@@ -68,13 +72,13 @@ public final class LodManager {
     private final HashMap<Long, Long> requested = new HashMap<>();
     private final LinkedHashSet<Long> dirtyClientChunks = new LinkedHashSet<>();
 
-    private final List<LodTile> leaves = new ArrayList<>();
+    private List<LodTile> leaves = new ArrayList<>();
     private final List<LodTile> visible = new ArrayList<>();
     /**
      * What is drawn: the wanted {@link #leaves}, except where a leaf has no usable mesh yet. There its parent
      * (or its children) is drawn instead, so moving never opens holes while finer tiles are built.
      */
-    private final List<LodTile> drawTiles = new ArrayList<>();
+    private List<LodTile> drawTiles = new ArrayList<>();
     private long lastFogNanos;
     private final FrustumHelper frustum = new FrustumHelper();
     private final Matrix4f mvMat = new Matrix4f(), projMat = new Matrix4f(), mvpMat = new Matrix4f();
@@ -85,7 +89,11 @@ public final class LodManager {
     /** Distance of the real terrain's far clipping plane (last frame). */
     private float realFar = Float.MAX_VALUE;
     private double lastSelectX = Double.NaN, lastSelectZ;
-    private long lastSelectMs, lastEvictMs, lastSaveMs;
+    private long lastSelectMs, lastEvictMs, lastSaveMs, lastRequestExpiryMs;
+    /** Resumable position of {@link #requestData} in {@link #leaves}: pass and index; done when pass > 4. */
+    private int reqPass = 5, reqIndex;
+    /** Regions waiting to be saved, a few per tick (snapshotting them all at once makes a frame spike). */
+    private final ArrayDeque<LodStore.Region> saveQueue = new ArrayDeque<>();
     private int anchorX, anchorZ;
     private boolean frameDrawn;
     /** Distance up to which LOD terrain has data; the fog is pushed out to (at most) here. */
@@ -103,7 +111,10 @@ public final class LodManager {
         this.epoch = EPOCHS.incrementAndGet();
         this.cacheDir = cacheDir;
         this.saveDir = saveDir;
+        this.savedChunks = saveDir != null ? new LodSavedChunks(saveDir) : null;
         this.canGenerate = canGenerate;
+        this.gammaKey = LodColors.gammaKey(Minecraft.getMinecraft().gameSettings.gammaSetting);
+        LodColors.setLighting(gammaKey, world.provider.lightBrightnessTable);
         this.store = new LodStore(this::loadRegion);
         this.ioExec = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new PriorityBlockingQueue<>(), daemon("Neodymium LOD IO"));
         int meshThreads = Math.max(1, Math.min(3, Runtime.getRuntime().availableProcessors() / 3));
@@ -199,13 +210,25 @@ public final class LodManager {
     }
 
     public static void onFrameStart() {
-        if (instance != null)
-            instance.frameDrawn = false;
+        LodProf.frame();
+        LodManager m = instance;
+        if (m != null) {
+            m.frameDrawn = false;
+            if (Config.lodEnabled)
+                m.frameWork();
+        }
     }
 
     public static void onClientTickStatic() {
         LodManager m = instance;
         if (m != null && Config.lodEnabled) {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.currentScreen == null && mc.theWorld == m.world
+                    && LodColors.gammaKey(mc.gameSettings.gammaSetting) != m.gammaKey) {
+                // The Brightness setting changed: the colors (and the cache) are built for the old one.
+                onWorldChanged(m.world);
+                return;
+            }
             long t0 = System.nanoTime();
             m.tick();
             m.statTickMicros = m.statTickMicros * 0.95 + (System.nanoTime() - t0) / 1000.0 * 0.05;
@@ -385,6 +408,15 @@ public final class LodManager {
     }
 
     private void applySample(LodSample s) {
+        long p0 = LodProf.start();
+        try {
+            applySampleImpl(s);
+        } finally {
+            LodProf.end(LodProf.APPLY, p0);
+        }
+    }
+
+    private void applySampleImpl(LodSample s) {
         if (!LodColors.isReady())
             LodColors.ensureBuilt();
         int[] colors = new int[256], aux = new int[256], groundColor = new int[256];
@@ -441,10 +473,11 @@ public final class LodManager {
             return;
         }
         File dir = cacheDir;
+        int gamma = gammaKey;
         submitIO(0, () -> {
             List<LodRegionIO.TileData> data;
             try {
-                data = LodRegionIO.read(dir, r.level, r.rx, r.rz);
+                data = LodRegionIO.read(dir, r.level, r.rx, r.rz, gamma);
             } catch (Exception e) {
                 System.out.println("[Neodymium LOD] Failed to read " + LodRegionIO.fileFor(dir, r.level, r.rx, r.rz) + ": " + e);
                 data = Collections.emptyList();
@@ -466,9 +499,10 @@ public final class LodManager {
             if (t.known > 0)
                 snapshot.add(LodRegionIO.TileData.copyOf(t));
         File dir = cacheDir;
+        int gamma = gammaKey;
         submitIO(1, () -> {
             try {
-                LodRegionIO.write(dir, r.level, r.rx, r.rz, snapshot);
+                LodRegionIO.write(dir, r.level, r.rx, r.rz, snapshot, gamma);
             } catch (Exception e) {
                 System.out.println("[Neodymium LOD] Failed to write region: " + e);
             }
@@ -484,12 +518,11 @@ public final class LodManager {
             return;
         }
         ioOutstanding.incrementAndGet();
-        File dir = saveDir;
         int myEpoch = epoch;
         boolean gen = canGenerate && Config.lodGenerate;
         submitIO(10 + priority, () -> {
             try {
-                LodSample s = readSavedChunk(dir, cx, cz);
+                LodSample s = readSavedChunk(cx, cz);
                 if (s != null) {
                     offerSample(s, key, myEpoch);
                 } else if (gen) {
@@ -505,28 +538,18 @@ public final class LodManager {
         });
     }
 
-    private static LodSample readSavedChunk(File saveDir, int cx, int cz) throws Exception {
-        // Don't let RegionFileCache create empty region files for regions that don't exist yet.
-        File region = new File(saveDir, "region" + File.separator + "r." + (cx >> 5) + "." + (cz >> 5) + ".mca");
-        if (!region.isFile())
+    /** IO thread only. */
+    private LodSample readSavedChunk(int cx, int cz) throws Exception {
+        NBTTagCompound root = savedChunks.read(cx, cz);
+        if (root == null || !root.hasKey("Level"))
             return null;
-        DataInputStream in = RegionFileCache.getChunkInputStream(saveDir, cx, cz);
-        if (in == null)
+        NBTTagCompound level = root.getCompoundTag("Level");
+        if (!level.hasKey("Sections"))
             return null;
-        try {
-            NBTTagCompound root = CompressedStreamTools.read(in);
-            if (root == null || !root.hasKey("Level"))
-                return null;
-            NBTTagCompound level = root.getCompoundTag("Level");
-            if (!level.hasKey("Sections"))
-                return null;
-            LodSample s = LodSampler.sampleNBT(level, cx, cz, LodSample.SOURCE_DISK);
-            if (!level.getBoolean("TerrainPopulated"))
-                LodDecorator.decorate(s); // saved, but trees and snow not placed yet
-            return s;
-        } finally {
-            in.close();
-        }
+        LodSample s = LodSampler.sampleNBT(level, cx, cz, LodSample.SOURCE_DISK);
+        if (!level.getBoolean("TerrainPopulated"))
+            LodDecorator.decorate(s); // saved, but trees and snow not placed yet
+        return s;
     }
 
     private void submitIO(long priority, Runnable r) {
@@ -568,33 +591,100 @@ public final class LodManager {
         camZ = mc.renderViewEntity.posZ;
         long now = System.currentTimeMillis();
 
-        long deadline = System.nanoTime() + 4_000_000L;
+        boolean moved = Double.isNaN(lastSelectX) || Math.abs(camX - lastSelectX) > 24 || Math.abs(camZ - lastSelectZ) > 24;
+        if (!selRunning && (moved || now - lastSelectMs > SELECT_INTERVAL_MS))
+            startSelect(now);
+
+        if (now - lastEvictMs > 2000) {
+            long p0 = LodProf.start();
+            evict(now);
+            lastEvictMs = now;
+            LodProf.end(LodProf.EVICT, p0);
+        }
+        if (now - lastSaveMs > SAVE_INTERVAL_MS) {
+            if (saveQueue.isEmpty())
+                for (LodStore.Region reg : store.regions.values())
+                    if (reg.dirty && reg.state == LodStore.REGION_LOADED)
+                        saveQueue.add(reg);
+            lastSaveMs = now;
+        }
+    }
+
+    /** Smoothed frame interval, for the per-frame work budget. */
+    private double avgFrameNs = 16_000_000;
+    private long lastWorkNanos;
+    /** Share of the frame time the LOD work may take each frame. */
+    private static final double WORK_FRACTION = 0.2;
+
+    /**
+     * The main-thread LOD work (applying samples, selection, requests, saving), run every frame within a
+     * budget proportional to the frame time, so it never shows up as a hitch. Each job gets a share of the
+     * budget; what one leaves unused goes to the next.
+     */
+    private void frameWork() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.theWorld != world || mc.renderViewEntity == null)
+            return;
+        long start = System.nanoTime();
+        if (lastWorkNanos != 0)
+            avgFrameNs = avgFrameNs * 0.9 + Math.min(100_000_000L, start - lastWorkNanos) * 0.1;
+        lastWorkNanos = start;
+        long budget = Math.max(500_000L, Math.min(4_000_000L, (long) (avgFrameNs * WORK_FRACTION)));
+        long end = start + budget;
+        long now = System.currentTimeMillis();
+
+        long p0 = LodProf.start();
+        runQueue(slice(end, budget, 0.3));
+        LodProf.end(LodProf.QUEUE, p0);
+
+        p0 = LodProf.start();
+        processDirtyClientChunks(slice(end, budget, 0.1));
+        LodProf.end(LodProf.DIRTY, p0);
+
+        if (selRunning) {
+            p0 = LodProf.start();
+            selectStep(slice(end, budget, 0.3));
+            LodProf.end(LodProf.SELECT, p0);
+        }
+        if (reqPass <= 4) {
+            p0 = LodProf.start();
+            requestData(now, slice(end, budget, 0.1));
+            LodProf.end(LodProf.REQUEST, p0);
+        }
+        p0 = LodProf.start();
+        requestMeshes(now, slice(end, budget, 0.1));
+        LodProf.end(LodProf.MESH_REQ, p0);
+
+        if (!saveQueue.isEmpty()) {
+            p0 = LodProf.start();
+            long saveDeadline = slice(end, budget, 0.1);
+            LodStore.Region reg;
+            while (System.nanoTime() < saveDeadline && (reg = saveQueue.poll()) != null)
+                saveRegion(reg);
+            LodProf.end(LodProf.SAVE, p0);
+        }
+
+        // Time left over: more samples, then more selection.
+        if (System.nanoTime() < end) {
+            p0 = LodProf.start();
+            runQueue(end);
+            LodProf.end(LodProf.QUEUE, p0);
+        }
+        if (selRunning && System.nanoTime() < end) {
+            p0 = LodProf.start();
+            selectStep(end);
+            LodProf.end(LodProf.SELECT, p0);
+        }
+    }
+
+    private static long slice(long end, long budget, double share) {
+        return Math.min(end, System.nanoTime() + (long) (budget * share));
+    }
+
+    private void runQueue(long deadline) {
         Runnable r;
         while (System.nanoTime() < deadline && (r = mainQueue.poll()) != null)
             r.run();
-
-        processDirtyClientChunks(System.nanoTime() + 2_000_000L);
-
-        boolean moved = Double.isNaN(lastSelectX) || Math.abs(camX - lastSelectX) > 24 || Math.abs(camZ - lastSelectZ) > 24;
-        if (moved || now - lastSelectMs > SELECT_INTERVAL_MS) {
-            updateAnchor();
-            select(now);
-            requestData(now);
-            lastSelectMs = now;
-            lastSelectX = camX;
-            lastSelectZ = camZ;
-        }
-        requestMeshes(now);
-
-        if (now - lastEvictMs > 2000) {
-            evict(now);
-            lastEvictMs = now;
-        }
-        if (now - lastSaveMs > SAVE_INTERVAL_MS) {
-            for (LodStore.Region reg : store.regions.values())
-                saveRegion(reg);
-            lastSaveMs = now;
-        }
     }
 
     private void processDirtyClientChunks(long deadline) {
@@ -608,7 +698,10 @@ public final class LodManager {
             Chunk c = world.getChunkFromChunkCoords(cx, cz);
             if (c == null || c.isEmpty())
                 continue;
-            applySample(LodSampler.sample(c, LodSample.SOURCE_CLIENT));
+            long p0 = LodProf.start();
+            LodSample sample = LodSampler.sample(c, LodSample.SOURCE_CLIENT);
+            LodProf.end(LodProf.SAMPLE, p0);
+            applySample(sample);
             requested.remove(key);
         }
     }
@@ -628,29 +721,228 @@ public final class LodManager {
         }
     }
 
-    private void select(long now) {
-        leaves.clear();
-        Arrays.fill(statLeavesPerLevel, 0);
-        double maxDist = Config.lodDistance * 16.0;
-        int top = MAX_LEVEL;
-        int size = tileSizeBlocks(top);
-        int minTx = (int) Math.floor((camX - maxDist) / size), maxTx = (int) Math.floor((camX + maxDist) / size);
-        int minTz = (int) Math.floor((camZ - maxDist) / size), maxTz = (int) Math.floor((camZ + maxDist) / size);
-        for (int tx = minTx; tx <= maxTx; tx++)
-            for (int tz = minTz; tz <= maxTz; tz++)
-                visit(top, tx, tz, maxDist, now);
-        leaves.sort(Comparator.comparingDouble(this::tileDistance));
+    // ------------------------------------------------------------------------------------------------
+    // Selection: the wanted tiles (leaves) and what is drawn. Rebuilt incrementally over several frames
+    // (it visits tens of thousands of tiles), then swapped in.
+    // ------------------------------------------------------------------------------------------------
 
-        // What to draw, and how far out the LOD terrain has no holes (the fog follows that).
-        drawTiles.clear();
-        holeDist = maxDist;
-        for (int tx = minTx; tx <= maxTx; tx++)
-            for (int tz = minTz; tz <= maxTz; tz++)
-                drawSelect(top, tx, tz, maxDist, now, false);
-        coverage = (float) holeDist;
+    private boolean selRunning;
+    private double selX, selZ, selMaxDist;
+    private long selNow;
+    private int selMinTx, selMaxTx, selMinTz, selMaxTz, selTx, selTz;
+    private List<LodTile> buildLeaves = new ArrayList<>(), buildDraw = new ArrayList<>(), sortTmp = new ArrayList<>();
+    private float[] buildDist = new float[4096];
+    private double buildHoleDist;
+    private final int[] buildLeavesPerLevel = new int[MAX_LEVEL + 1];
+    private final LodTile[] kidsTmp = new LodTile[4];
+    private static final int SORT_BUCKETS = 4096;
+    private final int[] bucketStart = new int[SORT_BUCKETS + 1];
+
+    // Explicit traversal stack, so the walk can stop at any node and resume next frame.
+    private static final int STACK = MAX_LEVEL + 2;
+    private final int[] stLevel = new int[STACK], stTx = new int[STACK], stTz = new int[STACK], stChild = new int[STACK],
+            stMark = new int[STACK];
+    private final boolean[] stAll = new boolean[STACK], stAnc = new boolean[STACK], stSelfReady = new boolean[STACK];
+    private final LodTile[] stTile = new LodTile[STACK];
+    private int sp;
+    private boolean childResult;
+
+    private void startSelect(long now) {
+        updateAnchor();
+        selRunning = true;
+        selX = camX;
+        selZ = camZ;
+        selNow = now;
+        selMaxDist = Config.lodDistance * 16.0;
+        int size = tileSizeBlocks(MAX_LEVEL);
+        selMinTx = (int) Math.floor((selX - selMaxDist) / size);
+        selMaxTx = (int) Math.floor((selX + selMaxDist) / size);
+        selMinTz = (int) Math.floor((selZ - selMaxDist) / size);
+        selMaxTz = (int) Math.floor((selZ + selMaxDist) / size);
+        selTx = selMinTx;
+        selTz = selMinTz;
+        buildLeaves.clear();
+        buildDraw.clear();
+        buildHoleDist = selMaxDist;
+        Arrays.fill(buildLeavesPerLevel, 0);
+        sp = 0;
+        lastSelectMs = now;
+        lastSelectX = camX;
+        lastSelectZ = camZ;
     }
 
-    private double holeDist;
+    /** Advances the selection until the deadline; swaps it in when complete. */
+    private void selectStep(long deadline) {
+        int steps = 0;
+        while (true) {
+            if (sp == 0) {
+                if (selTx > selMaxTx) {
+                    finishSelect();
+                    return;
+                }
+                push(MAX_LEVEL, selTx, selTz, false);
+                if (++selTz > selMaxTz) {
+                    selTz = selMinTz;
+                    selTx++;
+                }
+            }
+            while (sp > 0) {
+                stepNode();
+                if ((++steps & 7) == 0 && System.nanoTime() > deadline)
+                    return;
+            }
+        }
+    }
+
+    private void push(int level, int tx, int tz, boolean ancestorReady) {
+        stLevel[sp] = level;
+        stTx[sp] = tx;
+        stTz[sp] = tz;
+        stChild[sp] = -1;
+        stAnc[sp] = ancestorReady;
+        sp++;
+    }
+
+    private void pop(boolean result) {
+        stTile[--sp] = null;
+        childResult = result;
+    }
+
+    /**
+     * One step of the walk at the top of the stack. A split node waits for its 4 children; a subtree that
+     * isn't fully drawn falls back to its root if that is ready (see {@link #leaf} for leaves).
+     */
+    private void stepNode() {
+        int f = sp - 1;
+        int level = stLevel[f], tx = stTx[f], tz = stTz[f];
+        if (stChild[f] < 0) {
+            int size = tileSizeBlocks(level);
+            double d = distToSquare(selX, selZ, (double) tx * size, (double) tz * size, size);
+            if (d > selMaxDist) {
+                pop(true);
+                return;
+            }
+            if (level == 0 || d >= (double) Config.lodQuality * (1 << level)) {
+                pop(leaf(level, tx, tz, d, stAnc[f]));
+                return;
+            }
+            LodTile t = store.tiles.get(tileKey(level, tx, tz));
+            if (t != null)
+                t.covered = coveredNow(t);
+            stTile[f] = t;
+            stSelfReady[f] = ready(t);
+            stMark[f] = buildDraw.size();
+            stAll[f] = true;
+            stChild[f] = 0;
+            push(level - 1, tx * 2, tz * 2, stAnc[f] || stSelfReady[f]);
+            return;
+        }
+        stAll[f] &= childResult;
+        int k = ++stChild[f];
+        if (k < 4) {
+            push(level - 1, tx * 2 + (k >> 1), tz * 2 + (k & 1), stAnc[f] || stSelfReady[f]);
+            return;
+        }
+        boolean result = stAll[f];
+        if (!result && stSelfReady[f]) {
+            // Some finer tile isn't ready: show this one until all are.
+            while (buildDraw.size() > stMark[f])
+                buildDraw.remove(buildDraw.size() - 1);
+            touch(stTile[f], selNow);
+            add(stTile[f]);
+            result = true;
+        }
+        pop(result);
+    }
+
+    /**
+     * A wanted tile: makes sure it exists (seeded from its parent), and decides what to draw for it. Returns
+     * whether its area is drawn. A leaf that isn't ready falls back to its children (if they are). Holes are
+     * only counted where no ancestor can stand in.
+     */
+    private boolean leaf(int level, int tx, int tz, double d, boolean ancestorReady) {
+        long now = selNow;
+        LodTile t = store.getOrCreate(level, tx, tz, now);
+        if (t.known < CELL_COUNT)
+            store.seedFromParent(t, now);
+        if (t.region != null)
+            t.region.lastUsedMs = now;
+        // Tiles entirely under drawn real chunks are skipped.
+        t.covered = coveredNow(t);
+        t.selDist = d;
+        int n = buildLeaves.size();
+        if (n == buildDist.length)
+            buildDist = Arrays.copyOf(buildDist, n * 2);
+        buildDist[n] = (float) d;
+        buildLeaves.add(t);
+        buildLeavesPerLevel[level]++;
+
+        if (ready(t)) {
+            add(t);
+            return true;
+        }
+        // Not built yet: the finer tiles may still be there (when moving away).
+        if (level > 0) {
+            boolean all = true;
+            for (int k = 0; k < 4 && all; k++) {
+                kidsTmp[k] = store.tiles.get(tileKey(level - 1, tx * 2 + (k & 1), tz * 2 + (k >> 1)));
+                all = ready(kidsTmp[k]);
+            }
+            if (all) {
+                for (LodTile c : kidsTmp) {
+                    touch(c, now);
+                    add(c);
+                }
+            }
+            Arrays.fill(kidsTmp, null);
+            if (all)
+                return true;
+        }
+        if (!ancestorReady) {
+            // Nothing better to show: whatever mesh there is (e.g. of provisional data).
+            if (t.hasMesh() && t.meshedVersion >= 0) {
+                add(t);
+                if (t.known < CELL_COUNT / 2)
+                    buildHoleDist = Math.min(buildHoleDist, d);
+            } else {
+                buildHoleDist = Math.min(buildHoleDist, d);
+            }
+        }
+        return false;
+    }
+
+    /** Swaps the finished selection in, with the leaves ordered near to far (bucket sort, O(n)). */
+    private void finishSelect() {
+        int n = buildLeaves.size();
+        Arrays.fill(bucketStart, 0);
+        for (int i = 0; i < n; i++)
+            bucketStart[bucketOf(buildDist[i]) + 1]++;
+        for (int b = 0; b < SORT_BUCKETS; b++)
+            bucketStart[b + 1] += bucketStart[b];
+        sortTmp.clear();
+        for (int i = 0; i < n; i++)
+            sortTmp.add(null);
+        for (int i = 0; i < n; i++)
+            sortTmp.set(bucketStart[bucketOf(buildDist[i])]++, buildLeaves.get(i));
+        List<LodTile> old = leaves;
+        leaves = sortTmp;
+        sortTmp = old;
+        old = drawTiles;
+        drawTiles = buildDraw;
+        buildDraw = old;
+        buildLeaves.clear();
+        coverage = (float) buildHoleDist;
+        System.arraycopy(buildLeavesPerLevel, 0, statLeavesPerLevel, 0, statLeavesPerLevel.length);
+        selRunning = false;
+        reqPass = 0;
+        reqIndex = 0;
+        meshCursor = 0;
+    }
+
+    /** Sort bucket of a distance: square root spacing, fine near the camera. */
+    private static int bucketOf(float d) {
+        return Math.min(SORT_BUCKETS - 1, (int) (Math.sqrt(Math.max(0f, d)) * 16.0));
+    }
 
     /** A tile can be drawn: it has a mesh of mostly exact data (or real chunks cover it). */
     private static boolean ready(LodTile t) {
@@ -661,105 +953,20 @@ public final class LodManager {
         return t.hasMesh() && t.meshedVersion >= 0 && t.meshGood;
     }
 
-    private void touch(LodTile t, long now) {
-        t.lastUsedMs = now;
-        LodStore.Region r = store.regions.get(regionKeyOf(t.level, t.tx, t.tz));
-        if (r != null)
-            r.lastUsedMs = now;
+    private boolean coveredNow(LodTile t) {
+        return t.level <= 3 && t.waterCells == 0 && withinRealFar(t) && fullyMasked(t);
     }
 
-    /**
-     * Mirrors {@link #visit}: adds what to draw for this subtree to {@link #drawTiles}. Returns whether the
-     * subtree is fully drawn. A leaf that isn't ready falls back to its children (if they are), a subtree
-     * that isn't complete to this tile (if it is ready). Holes are only counted where no ancestor can stand in.
-     */
-    private boolean drawSelect(int level, int tx, int tz, double maxDist, long now, boolean ancestorReady) {
-        int size = tileSizeBlocks(level);
-        double d = distToSquare(camX, camZ, (double) tx * size, (double) tz * size, size);
-        if (d > maxDist)
-            return true;
-        LodTile t = store.tiles.get(tileKey(level, tx, tz));
-        if (t != null)
-            t.covered = level <= 3 && t.waterCells == 0 && withinRealFar(t) && fullyMasked(t);
-        boolean selfReady = ready(t);
-        boolean split = level > 0 && d < (double) Config.lodQuality * (1 << level);
-        if (!split) {
-            if (selfReady) {
-                add(t);
-                return true;
-            }
-            // Not built yet: the finer tiles may still be there (when moving away).
-            if (level > 0) {
-                LodTile[] kids = new LodTile[4];
-                boolean all = true;
-                for (int k = 0; k < 4; k++) {
-                    kids[k] = store.tiles.get(tileKey(level - 1, tx * 2 + (k & 1), tz * 2 + (k >> 1)));
-                    all &= ready(kids[k]);
-                }
-                if (all) {
-                    for (LodTile c : kids) {
-                        touch(c, now);
-                        add(c);
-                    }
-                    return true;
-                }
-            }
-            if (!ancestorReady) {
-                // Nothing better to show: whatever mesh there is (e.g. of provisional data).
-                if (t != null && t.hasMesh() && t.meshedVersion >= 0) {
-                    add(t);
-                    if (t.known < CELL_COUNT / 2)
-                        holeDist = Math.min(holeDist, d);
-                } else {
-                    holeDist = Math.min(holeDist, d);
-                }
-            }
-            return false;
-        }
-        int mark = drawTiles.size();
-        boolean all = true;
-        for (int a = 0; a < 2; a++)
-            for (int b = 0; b < 2; b++)
-                all &= drawSelect(level - 1, tx * 2 + a, tz * 2 + b, maxDist, now, ancestorReady || selfReady);
-        if (all)
-            return true;
-        if (selfReady) {
-            // Some finer tile isn't ready: show this one until all are.
-            while (drawTiles.size() > mark)
-                drawTiles.remove(drawTiles.size() - 1);
-            touch(t, now);
-            add(t);
-            return true;
-        }
-        return false;
+    private void touch(LodTile t, long now) {
+        t.lastUsedMs = now;
+        LodStore.Region r = t.region;
+        if (r != null)
+            r.lastUsedMs = now;
     }
 
     private void add(LodTile t) {
         if (!t.covered && t.gpuVertexCount > 0)
-            drawTiles.add(t);
-    }
-
-    private void visit(int level, int tx, int tz, double maxDist, long now) {
-        int size = tileSizeBlocks(level);
-        double d = distToSquare(camX, camZ, (double) tx * size, (double) tz * size, size);
-        if (d > maxDist)
-            return;
-        if (level > 0 && d < (double) Config.lodQuality * (1 << level)) {
-            for (int a = 0; a < 2; a++)
-                for (int b = 0; b < 2; b++)
-                    visit(level - 1, tx * 2 + a, tz * 2 + b, maxDist, now);
-            return;
-        }
-        LodTile t = store.getOrCreate(level, tx, tz, now);
-        if (t.known < CELL_COUNT)
-            store.seedFromParent(t, now);
-        LodStore.Region r = store.regions.get(regionKeyOf(level, tx, tz));
-        if (r != null)
-            r.lastUsedMs = now;
-        // Tiles entirely under drawn real chunks are skipped.
-        t.covered = level <= 3 && t.waterCells == 0 && withinRealFar(t) && fullyMasked(t);
-        leaves.add(t);
-        statLeavesPerLevel[level]++;
+            buildDraw.add(t);
     }
 
     private boolean fullyMasked(LodTile t) {
@@ -793,18 +1000,34 @@ public final class LodManager {
      * distance, this roughly orders requests by on-screen error: the whole view fills in coarsely within
      * seconds and is then refined.
      */
-    private void requestData(long now) {
-        requested.values().removeIf(v -> v >= 0 ? now - v > 60_000 : now > -v);
+    /**
+     * Continues the scan from where the last call stopped (the scan restarts after each selection), until
+     * the request budgets are used up or the deadline passes, so a big selection is spread over ticks.
+     */
+    private void requestData(long now, long deadline) {
+        if (now - lastRequestExpiryMs > 1000) {
+            requested.values().removeIf(v -> v >= 0 ? now - v > 60_000 : now > -v);
+            lastRequestExpiryMs = now;
+        }
 
         int[] budget = {MAX_IO_OUTSTANDING - ioOutstanding.get(), 64};
         boolean genFull = LodGenerator.queued.get() >= MAX_GEN_OUTSTANDING;
-        for (int pass = 0; pass <= 4; pass++) {
-            for (LodTile t : leaves) {
-                if ((budget[0] <= 0 || genFull) && budget[1] <= 0)
+        // Without disk/generator capacity only loaded client chunks can be sampled, and those are near.
+        double clientRadius = Math.max(256.0, Math.min(realFar, 4096f)) + 64.0;
+        for (; reqPass <= 4; reqPass++, reqIndex = 0) {
+            int pass = reqPass;
+            for (; reqIndex < leaves.size(); reqIndex++) {
+                LodTile t = leaves.get(reqIndex);
+                boolean ioFull = budget[0] <= 0 || genFull;
+                if (ioFull && budget[1] <= 0)
                     return;
+                if ((reqIndex & 15) == 0 && System.nanoTime() > deadline)
+                    return;
+                if (ioFull && t.selDist > clientRadius)
+                    break; // sorted by distance: nothing more this pass
                 if (t.covered || t.isCompleteFor())
                     continue;
-                LodStore.Region r = store.regions.get(regionKeyOf(t.level, t.tx, t.tz));
+                LodStore.Region r = t.region;
                 if (r == null || r.state != LodStore.REGION_LOADED)
                     continue; // wait for the disk cache first
                 int level = t.level;
@@ -812,7 +1035,7 @@ public final class LodManager {
                 if (pass > Integer.numberOfTrailingZeros(grid))
                     continue;
                 int stride = grid >> pass;
-                double dist = tileDistance(t);
+                double dist = t.selDist;
                 for (int b = 0; b < grid; b += stride) {
                     for (int a = 0; a < grid; a += stride) {
                         if (pass > 0 && a % (stride * 2) == 0 && b % (stride * 2) == 0)
@@ -846,7 +1069,10 @@ public final class LodManager {
         if (budget[1] > 0) {
             Chunk c = world.getChunkFromChunkCoords(cx, cz);
             if (c != null && !c.isEmpty()) {
-                applySample(LodSampler.sample(c, LodSample.SOURCE_CLIENT));
+                long p0 = LodProf.start();
+                LodSample sample = LodSampler.sample(c, LodSample.SOURCE_CLIENT);
+                LodProf.end(LodProf.SAMPLE, p0);
+                applySample(sample);
                 budget[1]--;
                 return;
             }
@@ -866,24 +1092,31 @@ public final class LodManager {
         return false;
     }
 
-    private void requestMeshes(long now) {
+    /** Position of the round-robin scan for tiles to (re)mesh in {@link #leaves}; reset to the nearest per selection. */
+    private int meshCursor;
+
+    private void requestMeshes(long now, long deadline) {
         if (!gpuReady)
             return;
-        for (LodTile t : leaves) {
-            if (meshOutstanding.get() >= MAX_MESH_OUTSTANDING)
+        int n = leaves.size();
+        for (int scanned = 0; scanned < n; scanned++) {
+            if (meshOutstanding.get() >= MAX_MESH_OUTSTANDING || (scanned & 31) == 0 && System.nanoTime() > deadline)
                 break;
+            if (meshCursor >= n)
+                meshCursor = 0;
+            LodTile t = leaves.get(meshCursor++);
             if (t.covered || t.known == 0 || t.meshPending || t.meshInputVersion == t.meshedVersion)
                 continue;
             if (t.hasMesh() && now - t.lastMeshBuildMs < MESH_REBUILD_MIN_MS)
                 continue;
-            LodStore.Region r = store.regions.get(regionKeyOf(t.level, t.tx, t.tz));
+            LodStore.Region r = t.region;
             if (r == null || r.state != LodStore.REGION_LOADED)
                 continue;
             t.meshPending = true;
             t.lastMeshBuildMs = now;
             LodMesher.Input in = new LodMesher.Input(t, LodMesher.gatherEdges(store, t), anchorX, anchorZ);
             meshOutstanding.incrementAndGet();
-            meshExec.execute(new PTask((long) tileDistance(t), seq.incrementAndGet(), () -> {
+            meshExec.execute(new PTask((long) t.selDist, seq.incrementAndGet(), () -> {
                 try {
                     meshResults.add(meshers.get().build(in));
                 } catch (Throwable e) {
@@ -897,10 +1130,10 @@ public final class LodManager {
     }
 
     private void processMeshResults() {
-        long deadline = System.nanoTime() + 3_000_000L;
+        long deadline = System.nanoTime() + 1_000_000L;
         int bytes = 0;
         LodMesher.Result res;
-        while (bytes < 8 << 20 && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
+        while (bytes < 1 << 20 && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
             LodTile t = store.tiles.get(res.key);
             if (t == null)
                 continue;
@@ -922,11 +1155,8 @@ public final class LodManager {
         for (LodStore.Region r : store.regions.values()) {
             if (r.state != LodStore.REGION_LOADED)
                 continue;
-            long last = r.lastUsedMs;
-            for (LodTile t : r.tiles)
-                last = Math.max(last, t.lastUsedMs);
-            r.lastUsedMs = last;
-            if (now - last > REGION_EVICT_MS)
+            // Every use of a tile also marks its region (touch, selection, data changes).
+            if (now - r.lastUsedMs > REGION_EVICT_MS)
                 old.add(r);
         }
         for (LodStore.Region r : old) {
@@ -952,6 +1182,7 @@ public final class LodManager {
             return;
         long t0 = System.nanoTime();
         m.renderImpl(modelView, gameProj, eyeX, eyeY, eyeZ);
+        LodProf.end(LodProf.RENDER, t0);
         m.statRenderMicros = m.statRenderMicros * 0.95 + (System.nanoTime() - t0) / 1000.0 * 0.05;
     }
 
@@ -967,8 +1198,13 @@ public final class LodManager {
             if (!gpuReady)
                 return;
         }
+        long p0 = LodProf.start();
         LodColors.ensureBuilt();
+        LodProf.end(LodProf.COLORS, p0);
+        p0 = LodProf.start();
         processMeshResults();
+        LodProf.end(LodProf.UPLOAD, p0);
+        long pre = LodProf.start();
 
         // Fog distance follows the LOD coverage, smoothly.
         float maxEnd = Config.lodDistance * 16f;
@@ -1034,10 +1270,13 @@ public final class LodManager {
         int camCx = (int) Math.floor(eyeX) >> 4, camCz = (int) Math.floor(eyeZ) >> 4;
         if (DEBUG_NO_DRAW)
             return;
+        LodProf.end(LodProf.PREDRAW, pre);
+        p0 = LodProf.start();
         gpu.draw(visible, modelView, proj,
                 (float) (anchorX - eyeX), (float) (-eyeY + 0.12), (float) (anchorZ - eyeZ),
                 fogColor, fogStart, fogEndGl, fogMode, fogDensity, fogOn, sky,
                 anchorX >> 4, anchorZ >> 4, camCx, camCz, realFar);
+        LodProf.end(LodProf.DRAW, p0);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -1060,6 +1299,8 @@ public final class LodManager {
             ioExec.awaitTermination(10, TimeUnit.SECONDS);
         } catch (InterruptedException ignored) {
         }
+        if (savedChunks != null)
+            savedChunks.close();
         if (gpuReady)
             gpu.destroy();
         gpuReady = false;
