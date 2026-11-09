@@ -52,8 +52,6 @@ public final class LodManager {
     /** Reads saved chunks (IO thread only); null without world save access. */
     private final LodSavedChunks savedChunks;
     private final boolean canGenerate;
-    /** Gamma setting the colors are built for ({@link LodColors#gammaKey(float)}); part of the cache's identity. */
-    private final int gammaKey;
 
     final LodStore store;
     private final LodGpu gpu = new LodGpu();
@@ -73,7 +71,6 @@ public final class LodManager {
     private final LinkedHashSet<Long> dirtyClientChunks = new LinkedHashSet<>();
 
     private List<LodTile> leaves = new ArrayList<>();
-    private final List<LodTile> visible = new ArrayList<>();
     /**
      * What is drawn: the wanted {@link #leaves}, except where a leaf has no usable mesh yet. There its parent
      * (or its children) is drawn instead, so moving never opens holes while finer tiles are built.
@@ -84,6 +81,7 @@ public final class LodManager {
     private final Matrix4f mvMat = new Matrix4f(), projMat = new Matrix4f(), mvpMat = new Matrix4f();
     private final FloatBuffer fogColorBuf = BufferUtils.createFloatBuffer(16);
     private final float[] fogColor = new float[4];
+    private final int[] skyLightmap = new int[16];
 
     private double camX, camY, camZ;
     /** Distance of the real terrain's far clipping plane (last frame). */
@@ -113,8 +111,6 @@ public final class LodManager {
         this.saveDir = saveDir;
         this.savedChunks = saveDir != null ? new LodSavedChunks(saveDir) : null;
         this.canGenerate = canGenerate;
-        this.gammaKey = LodColors.gammaKey(Minecraft.getMinecraft().gameSettings.gammaSetting);
-        LodColors.setLighting(gammaKey, world.provider.lightBrightnessTable);
         this.store = new LodStore(this::loadRegion);
         this.ioExec = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new PriorityBlockingQueue<>(), daemon("Neodymium LOD IO"));
         int meshThreads = Math.max(1, Math.min(3, Runtime.getRuntime().availableProcessors() / 3));
@@ -127,7 +123,8 @@ public final class LodManager {
         return r -> {
             Thread t = new Thread(r, name + " #" + n.incrementAndGet());
             t.setDaemon(true);
-            t.setPriority(Thread.NORM_PRIORITY - 1);
+            // Below the game's threads: LOD work only uses spare CPU time.
+            t.setPriority(Thread.NORM_PRIORITY - 2);
             return t;
         };
     }
@@ -222,10 +219,8 @@ public final class LodManager {
     public static void onClientTickStatic() {
         LodManager m = instance;
         if (m != null && Config.lodEnabled) {
-            Minecraft mc = Minecraft.getMinecraft();
-            if (mc.currentScreen == null && mc.theWorld == m.world
-                    && LodColors.gammaKey(mc.gameSettings.gammaSetting) != m.gammaKey) {
-                // The Brightness setting changed: the colors (and the cache) are built for the old one.
+            if (m.colorSignature != 0 && LodColors.isReady() && LodColors.signature() != m.colorSignature) {
+                // Another resource pack: the stored colors (and the cache) are for the old one. Start over.
                 onWorldChanged(m.world);
                 return;
             }
@@ -276,13 +271,16 @@ public final class LodManager {
     }
 
     /**
-     * Whether all 8 neighbors of a chunk have block data on the client. Lighting at the edge of the loaded
-     * area isn't settled (light can't come in from missing chunks), so the outer ring is left to the LOD.
+     * Whether a real chunk is final enough to replace the LOD terrain: all 8 neighbors have block data on the
+     * client (lighting at the edge of the loaded area isn't settled, as light can't come in from missing
+     * chunks), and its area has been decorated (see {@link LodPopulation}). Otherwise the LOD stands in.
      */
     public static boolean hasNeighborData(int cx, int cz) {
         World w = Minecraft.getMinecraft().theWorld;
         if (w == null)
             return true;
+        if (w.provider != null && !LodPopulation.isDecorated(w.provider.dimensionId, cx, cz, LodPopulation.SETTLE_MS))
+            return false;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0)
@@ -316,8 +314,10 @@ public final class LodManager {
     /** Called before the real chunks to draw this frame are collected. */
     public static void beginFrameMask() {
         LodManager m = instance;
-        if (m != null)
+        if (m != null) {
             Arrays.fill(m.frameMask, (byte) 0);
+            m.frameRealExtent = 0;
+        }
     }
 
     /** A real chunk is drawn this frame: the LOD terrain under it is hidden. */
@@ -349,6 +349,12 @@ public final class LodManager {
         }
         m.statMaskFull = full;
         m.statMaskPartial = partial;
+        // Regions out of view aren't visited: keep the farthest edge seen recently, shrinking slowly, so the
+        // fog doesn't move when turning around.
+        long now = System.nanoTime();
+        float dt = m.lastExtentNanos == 0 ? 0f : Math.min(1f, (now - m.lastExtentNanos) / 1e9f);
+        m.lastExtentNanos = now;
+        m.realExtent = Math.max(m.frameRealExtent, m.realExtent - 32f * dt);
         if (!Arrays.equals(m.frameMask, m.gpu.mask)) {
             System.arraycopy(m.frameMask, 0, m.gpu.mask, 0, m.frameMask.length);
             m.gpu.maskDirty = true;
@@ -377,16 +383,46 @@ public final class LodManager {
      */
     public static void adjustFog(int fogType, float farPlaneDistance) {
         LodManager m = instance;
-        if (m == null || !Config.lodEnabled || fogType < 0 || m.fogEnd <= 0)
+        if (m == null || !Config.lodEnabled || fogType < 0)
             return;
         if (GL11.glGetInteger(GL11.GL_FOG_MODE) != GL11.GL_LINEAR)
             return;
-        float end = GL11.glGetFloat(GL11.GL_FOG_END);
-        if (end < farPlaneDistance * 0.9f || m.fogEnd <= end)
+        float start = GL11.glGetFloat(GL11.GL_FOG_START), end = GL11.glGetFloat(GL11.GL_FOG_END);
+        if (end < farPlaneDistance * 0.9f)
+            return; // special fog (water, lava, blindness, ...)
+        float newStart = start, newEnd = end;
+        if (m.fogEnd > end) {
+            // Out to where the LOD terrain has data; starting early (vanilla: 25% of the far plane) for some
+            // atmospheric perspective.
+            newEnd = m.fogEnd;
+            newStart = m.fogEnd * 0.3f;
+        }
+        // Never closer than the real terrain: it isn't fogged, however far the LOD terrain reaches.
+        float real = m.realExtent;
+        if (real > newStart) {
+            newStart = real;
+            newEnd = Math.max(newEnd, real + Math.max(32f, real * 0.25f));
+        }
+        if (newStart != start || newEnd != end) {
+            GL11.glFogf(GL11.GL_FOG_START, newStart);
+            GL11.glFogf(GL11.GL_FOG_END, newEnd);
+        }
+    }
+
+    /** Farthest edge of the real terrain that can be drawn (blocks from the camera), from the last frame. */
+    private float realExtent, frameRealExtent;
+    private long lastExtentNanos;
+
+    /** A real chunk that can be drawn (has meshes and isn't left to the LOD), wherever it is in view. */
+    public static void noteRealChunk(int cx, int cz) {
+        LodManager m = instance;
+        if (m == null)
             return;
-        // Start the fog early (vanilla uses 25% of the far plane) for some atmospheric perspective.
-        GL11.glFogf(GL11.GL_FOG_START, m.fogEnd * 0.3f);
-        GL11.glFogf(GL11.GL_FOG_END, m.fogEnd);
+        double dx = Math.max(Math.abs((cx << 4) - m.camX), Math.abs((cx << 4) + 16 - m.camX));
+        double dz = Math.max(Math.abs((cz << 4) - m.camZ), Math.abs((cz << 4) + 16 - m.camZ));
+        float d = (float) Math.sqrt(dx * dx + dz * dz);
+        if (d > m.frameRealExtent)
+            m.frameRealExtent = d;
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -432,10 +468,10 @@ public final class LodManager {
             groundColor[i] = s.groundHeight[i] < s.height[i]
                     ? LodColors.topColor(s.groundBlock[i], s.groundMeta[i] & 15, biome) : 0;
             if (s.depth[i] > 0) {
-                // Water: composite like the real translucent water over its (depth-lit) floor.
-                int floor = LodColors.floorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
-                colors[i] = LodColors.waterColor(biome, floor);
-                aux[i] = floor;
+                // Water: the surface, and the floor with the light left at its depth; the shader composites
+                // them like the real translucent water over its floor.
+                colors[i] = LodColors.waterSurfaceColor(biome);
+                aux[i] = LodColors.floorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
             } else {
                 colors[i] = LodColors.topColor(id, meta, biome);
                 if (LodSampler.isTree(id) || LodSampler.isTree(s.sideBlock[i])) {
@@ -473,11 +509,11 @@ public final class LodManager {
             return;
         }
         File dir = cacheDir;
-        int gamma = gammaKey;
+        int signature = colorSignature;
         submitIO(0, () -> {
             List<LodRegionIO.TileData> data;
             try {
-                data = LodRegionIO.read(dir, r.level, r.rx, r.rz, gamma);
+                data = LodRegionIO.read(dir, r.level, r.rx, r.rz, signature);
             } catch (Exception e) {
                 System.out.println("[Neodymium LOD] Failed to read " + LodRegionIO.fileFor(dir, r.level, r.rx, r.rz) + ": " + e);
                 data = Collections.emptyList();
@@ -499,10 +535,10 @@ public final class LodManager {
             if (t.known > 0)
                 snapshot.add(LodRegionIO.TileData.copyOf(t));
         File dir = cacheDir;
-        int gamma = gammaKey;
+        int signature = colorSignature;
         submitIO(1, () -> {
             try {
-                LodRegionIO.write(dir, r.level, r.rx, r.rz, snapshot, gamma);
+                LodRegionIO.write(dir, r.level, r.rx, r.rz, snapshot, signature);
             } catch (Exception e) {
                 System.out.println("[Neodymium LOD] Failed to write region: " + e);
             }
@@ -582,10 +618,19 @@ public final class LodManager {
     // Client tick: apply results, select tiles, request data and meshes
     // ------------------------------------------------------------------------------------------------
 
+    /** The block colors this manager's data is built with ({@link LodColors#signature()}); 0 until known. */
+    private int colorSignature;
+
     private void tick() {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld != world || mc.renderViewEntity == null)
             return;
+        if (colorSignature == 0) {
+            // Nothing is loaded or sampled before the colors are known (they are built on the first frame).
+            if (!LodColors.isReady())
+                return;
+            colorSignature = LodColors.signature();
+        }
         camX = mc.renderViewEntity.posX;
         camY = mc.renderViewEntity.posY;
         camZ = mc.renderViewEntity.posZ;
@@ -602,10 +647,8 @@ public final class LodManager {
             LodProf.end(LodProf.EVICT, p0);
         }
         if (now - lastSaveMs > SAVE_INTERVAL_MS) {
-            if (saveQueue.isEmpty())
-                for (LodStore.Region reg : store.regions.values())
-                    if (reg.dirty && reg.state == LodStore.REGION_LOADED)
-                        saveQueue.add(reg);
+            for (LodStore.Region reg : store.regions.values())
+                queueSave(reg);
             lastSaveMs = now;
         }
     }
@@ -614,7 +657,7 @@ public final class LodManager {
     private double avgFrameNs = 16_000_000;
     private long lastWorkNanos;
     /** Share of the frame time the LOD work may take each frame. */
-    private static final double WORK_FRACTION = 0.2;
+    private static final double WORK_FRACTION = 0.12;
 
     /**
      * The main-thread LOD work (applying samples, selection, requests, saving), run every frame within a
@@ -623,7 +666,7 @@ public final class LodManager {
      */
     private void frameWork() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.theWorld != world || mc.renderViewEntity == null)
+        if (mc.theWorld != world || mc.renderViewEntity == null || colorSignature == 0)
             return;
         long start = System.nanoTime();
         if (lastWorkNanos != 0)
@@ -659,8 +702,11 @@ public final class LodManager {
             p0 = LodProf.start();
             long saveDeadline = slice(end, budget, 0.1);
             LodStore.Region reg;
-            while (System.nanoTime() < saveDeadline && (reg = saveQueue.poll()) != null)
-                saveRegion(reg);
+            while (System.nanoTime() < saveDeadline && (reg = saveQueue.poll()) != null) {
+                reg.saveQueued = false;
+                if (store.regions.get(reg.key) == reg)
+                    saveRegion(reg);
+            }
             LodProf.end(LodProf.SAVE, p0);
         }
 
@@ -696,8 +742,8 @@ public final class LodManager {
             it.remove();
             int cx = chunkKeyX(key), cz = chunkKeyZ(key);
             Chunk c = world.getChunkFromChunkCoords(cx, cz);
-            if (c == null || c.isEmpty())
-                continue;
+            if (c == null || c.isEmpty() || !LodPopulation.isDecorated(dimension, cx, cz, 0))
+                continue; // undecorated: keep the LOD data (sampled again once population arrives)
             long p0 = LodProf.start();
             LodSample sample = LodSampler.sample(c, LodSample.SOURCE_CLIENT);
             LodProf.end(LodProf.SAMPLE, p0);
@@ -717,6 +763,7 @@ public final class LodManager {
                 if (gpuReady)
                     gpu.release(t);
                 t.meshedVersion = -1;
+                refreshDrawSlot(t);
             }
         }
     }
@@ -930,6 +977,7 @@ public final class LodManager {
         old = drawTiles;
         drawTiles = buildDraw;
         buildDraw = old;
+        rebuildDrawSlots();
         buildLeaves.clear();
         coverage = (float) buildHoleDist;
         System.arraycopy(buildLeavesPerLevel, 0, statLeavesPerLevel, 0, statLeavesPerLevel.length);
@@ -962,6 +1010,60 @@ public final class LodManager {
         LodStore.Region r = t.region;
         if (r != null)
             r.lastUsedMs = now;
+    }
+
+    // Compact copy of what drawing needs from each drawn tile (see rebuildDrawSlots).
+    private LodTile[] dTile = new LodTile[0];
+    private double[] dX0 = new double[0], dZ0 = new double[0], dSize = new double[0];
+    private float[] dMinY = new float[0], dMaxY = new float[0];
+    private int[] dPage = new int[0], dFirst = new int[0], dCount = new int[0];
+    private int[] visibleSlots = new int[0];
+    private int dN;
+
+    /** Copies the drawn tiles' bounds and GPU ranges into the compact arrays (when the selection changes). */
+    private void rebuildDrawSlots() {
+        int n = drawTiles.size();
+        if (dTile.length < n) {
+            int cap = Math.max(n, dTile.length * 3 / 2);
+            dTile = Arrays.copyOf(dTile, cap);
+            dX0 = Arrays.copyOf(dX0, cap);
+            dZ0 = Arrays.copyOf(dZ0, cap);
+            dSize = Arrays.copyOf(dSize, cap);
+            dMinY = Arrays.copyOf(dMinY, cap);
+            dMaxY = Arrays.copyOf(dMaxY, cap);
+            dPage = Arrays.copyOf(dPage, cap);
+            dFirst = Arrays.copyOf(dFirst, cap);
+            dCount = Arrays.copyOf(dCount, cap);
+        }
+        for (int i = n; i < dN; i++)
+            dTile[i] = null;
+        dN = n;
+        for (int i = 0; i < n; i++) {
+            LodTile t = drawTiles.get(i);
+            dTile[i] = t;
+            t.drawSlot = i;
+            fillDrawSlot(i, t);
+        }
+    }
+
+    /** Updates a tile's entry in the compact arrays after its mesh changed (uploaded or released). */
+    private void refreshDrawSlot(LodTile t) {
+        int i = t.drawSlot;
+        if (i >= 0 && i < dN && dTile[i] == t)
+            fillDrawSlot(i, t);
+    }
+
+    private void fillDrawSlot(int i, LodTile t) {
+        int size = tileSizeBlocks(t.level);
+        dX0[i] = (double) t.tx * size;
+        dZ0[i] = (double) t.tz * size;
+        dSize[i] = size;
+        dMinY[i] = t.meshMinY;
+        dMaxY[i] = t.meshMaxY;
+        boolean drawable = !t.covered && t.gpuVertexCount > 0 && t.gpuFirstVertex != Integer.MAX_VALUE;
+        dPage[i] = t.gpuPage;
+        dFirst[i] = t.gpuFirstVertex;
+        dCount[i] = drawable ? t.gpuVertexCount : 0;
     }
 
     private void add(LodTile t) {
@@ -1068,7 +1170,7 @@ public final class LodManager {
             return;
         if (budget[1] > 0) {
             Chunk c = world.getChunkFromChunkCoords(cx, cz);
-            if (c != null && !c.isEmpty()) {
+            if (c != null && !c.isEmpty() && LodPopulation.isDecorated(dimension, cx, cz, 0)) {
                 long p0 = LodProf.start();
                 LodSample sample = LodSampler.sample(c, LodSample.SOURCE_CLIENT);
                 LodProf.end(LodProf.SAMPLE, p0);
@@ -1130,10 +1232,11 @@ public final class LodManager {
     }
 
     private void processMeshResults() {
-        long deadline = System.nanoTime() + 1_000_000L;
+        // Uploads get their own small share of the frame (they are what makes new LOD terrain appear).
+        long deadline = System.nanoTime() + Math.max(300_000L, (long) (avgFrameNs * 0.08));
         int bytes = 0;
         LodMesher.Result res;
-        while (bytes < 1 << 20 && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
+        while (bytes < 512 << 10 && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
             LodTile t = store.tiles.get(res.key);
             if (t == null)
                 continue;
@@ -1142,7 +1245,9 @@ public final class LodManager {
                 t.meshedVersion = -1;
                 continue;
             }
-            if (gpu.upload(t, res)) {
+            boolean uploaded = gpu.upload(t, res);
+            refreshDrawSlot(t);
+            if (uploaded) {
                 t.meshedVersion = res.version;
                 t.meshGood = res.good;
                 bytes += res.data.length;
@@ -1150,7 +1255,43 @@ public final class LodManager {
         }
     }
 
+    private void queueSave(LodStore.Region r) {
+        if (r.dirty && !r.saveQueued && r.state == LodStore.REGION_LOADED && cacheDir != null) {
+            r.saveQueued = true;
+            saveQueue.add(r);
+        }
+    }
+
+    /**
+     * Frees the GPU meshes of tiles that haven't been selected or drawn for a while, oldest first, when the
+     * vertex storage gets full. Tiles stay in memory until their region is evicted, and so did their meshes:
+     * on long flights that filled the storage, after which new terrain couldn't be uploaded (holes). A freed
+     * tile is meshed again if it is needed again.
+     */
+    private void reclaimMeshes(long now) {
+        if (!gpuReady)
+            return;
+        long max = gpu.maxBytes(), used = gpu.usedBytes();
+        if (used < max * 0.9)
+            return;
+        List<LodTile> idle = new ArrayList<>();
+        for (LodTile t : store.tiles.values()) {
+            if (t.gpuVertexCount > 0 && now - t.lastUsedMs > 20_000 && !(t.drawSlot >= 0 && t.drawSlot < dN && dTile[t.drawSlot] == t))
+                idle.add(t);
+        }
+        idle.sort((a, b) -> Long.compare(a.lastUsedMs, b.lastUsedMs));
+        long target = (long) (max * 0.75);
+        for (LodTile t : idle) {
+            if (gpu.usedBytes() <= target)
+                break;
+            gpu.release(t);
+            t.meshedVersion = -1;
+            refreshDrawSlot(t);
+        }
+    }
+
     private void evict(long now) {
+        reclaimMeshes(now);
         List<LodStore.Region> old = new ArrayList<>();
         for (LodStore.Region r : store.regions.values()) {
             if (r.state != LodStore.REGION_LOADED)
@@ -1164,6 +1305,7 @@ public final class LodManager {
             store.removeRegion(r, t -> {
                 if (gpuReady)
                     gpu.release(t);
+                refreshDrawSlot(t);
             });
         }
     }
@@ -1201,6 +1343,7 @@ public final class LodManager {
         long p0 = LodProf.start();
         LodColors.ensureBuilt();
         LodProf.end(LodProf.COLORS, p0);
+        gpu.nextFrame();
         p0 = LodProf.start();
         processMeshResults();
         LodProf.end(LodProf.UPLOAD, p0);
@@ -1235,20 +1378,27 @@ public final class LodManager {
         Matrix4f.mul(projMat, mvMat, mvpMat);
         frustum.extractPlanes(mvpMat);
 
-        visible.clear();
+        long pt = LodProf.start();
+        // Over the compact copy of the drawn tiles (the tile objects are big and scattered in memory: going
+        // through them every frame cost milliseconds).
+        int nVisible = 0;
         statDrawnVertices = 0;
-        for (LodTile t : drawTiles) {
-            if (t.covered || t.gpuVertexCount <= 0)
+        if (visibleSlots.length < dN)
+            visibleSlots = new int[dN];
+        for (int i = 0; i < dN; i++) {
+            int count = dCount[i];
+            if (count <= 0)
                 continue;
-            int size = tileSizeBlocks(t.level);
-            double x0 = (double) t.tx * size - eyeX, z0 = (double) t.tz * size - eyeZ;
-            if (!frustum.testAABB(x0, t.meshMinY - eyeY, z0, x0 + size, t.meshMaxY - eyeY, z0 + size))
+            double x0 = dX0[i] - eyeX, z0 = dZ0[i] - eyeZ, size = dSize[i];
+            if (!frustum.testAABB(x0, dMinY[i] - eyeY, z0, x0 + size, dMaxY[i] - eyeY, z0 + size))
                 continue;
-            visible.add(t);
-            statDrawnVertices += t.gpuVertexCount;
+            visibleSlots[nVisible++] = i;
+            statDrawnVertices += count;
         }
-        statDrawnTiles = visible.size();
+        statDrawnTiles = nVisible;
+        LodProf.end(LodProf.PRE_TILES, pt);
 
+        pt = LodProf.start();
         fogColorBuf.clear();
         GL11.glGetFloat(GL11.GL_FOG_COLOR, fogColorBuf);
         for (int i = 0; i < 4; i++)
@@ -1258,12 +1408,14 @@ public final class LodManager {
         int fogMode = GL11.glGetInteger(GL11.GL_FOG_MODE);
         float fogDensity = GL11.glGetFloat(GL11.GL_FOG_DENSITY);
         boolean fogOn = GL11.glIsEnabled(GL11.GL_FOG);
+        LodProf.end(LodProf.PRE_GL, pt);
 
-        int sky = 0xFFFFFF;
+        // The game's current lightmap for sky light only (block light 0): what the real terrain uses.
         try {
             int[] lm = Minecraft.getMinecraft().entityRenderer.lightmapColors;
-            if (lm != null && lm.length > 240)
-                sky = lm[240];
+            if (lm != null && lm.length >= 256)
+                for (int l = 0; l < 16; l++)
+                    skyLightmap[l] = lm[l * 16];
         } catch (Throwable ignored) {
         }
 
@@ -1272,9 +1424,9 @@ public final class LodManager {
             return;
         LodProf.end(LodProf.PREDRAW, pre);
         p0 = LodProf.start();
-        gpu.draw(visible, modelView, proj,
+        gpu.draw(visibleSlots, nVisible, dPage, dFirst, dCount, modelView, proj,
                 (float) (anchorX - eyeX), (float) (-eyeY + 0.12), (float) (anchorZ - eyeZ),
-                fogColor, fogStart, fogEndGl, fogMode, fogDensity, fogOn, sky,
+                fogColor, fogStart, fogEndGl, fogMode, fogDensity, fogOn, skyLightmap,
                 anchorX >> 4, anchorZ >> 4, camCx, camCz, realFar);
         LodProf.end(LodProf.DRAW, p0);
     }

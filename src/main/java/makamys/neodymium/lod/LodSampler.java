@@ -68,13 +68,17 @@ public final class LodSampler {
             if (!isSurface(id))
                 continue;
             int meta = col.meta(y);
-            if (Block.snow != null && id == Block.snow.blockID && y > 1) {
+            boolean snowLayer = Block.snow != null && id == Block.snow.blockID;
+            if (snowLayer && y > 1) {
                 // BTW lets snow settle on top of grass tufts and flowers: from afar that is snowy ground.
                 int below = col.id(y - 1);
                 if (below > 0 && !isSurface(below) && !isTree(below))
                     y--;
             }
-            s.height[i] = (short) (y + 1);
+            // A snow layer is only (meta + 1) / 8 of a block high: the surface is (about) the top of the block
+            // it lies on, not a full block higher. Layers of more than half a block count as a full block.
+            int surface = snowLayer ? (Block.snow != null && col.id(y) == Block.snow.blockID ? y : y + 1) + ((meta & 7) >= 4 ? 1 : 0) : y + 1;
+            s.height[i] = (short) surface;
             s.block[i] = (short) id;
             s.meta[i] = (byte) meta;
             s.sideBlock[i] = (short) id;

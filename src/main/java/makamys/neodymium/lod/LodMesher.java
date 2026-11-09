@@ -2,6 +2,7 @@ package makamys.neodymium.lod;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
 import static makamys.neodymium.lod.LodMath.CELLS;
 import static makamys.neodymium.lod.LodMath.CELL_COUNT;
@@ -11,8 +12,10 @@ import static makamys.neodymium.lod.LodMath.CELL_COUNT;
  * {@code 2^level} blocks), with tops, side walls showing the block's side, and corner ambient occlusion.
  * <p>
  * Vertex format (24 bytes): 3 floats position relative to the render anchor, RGBA color, RGBA aux color
- * (for water cells: the lit sea floor, shown under real translucent water), and a packed info int:
- * bits 0-15 texture icon, bits 16-17 face axis (0 top, 1 x wall, 2 z wall), bit 18 water.
+ * (for water cells: the sea floor, composited under the water surface color by the shader, and shown alone
+ * under real translucent water), and a packed info int: bits 0-15 texture icon, bits 16-17 face axis (0 top,
+ * 1 x wall, 2 z wall), bit 18 water, bits 20-23 sky light level (for water: at the sea floor). Colors are
+ * unlit: the shader applies the game's current lightmap to the light level, like the real terrain.
  * Thread-safe as long as each thread uses its own instance.
  */
 public final class LodMesher {
@@ -213,19 +216,21 @@ public final class LodMesher {
             }
         }
         for (int k = 0; k < CELL_COUNT; k++) {
-            if (!cr.present[k] || skyLight[k] >= 15)
-                continue;
-            // Only half of the physical darkening: freshly generated real chunks often show vanilla's
-            // unlit black under trees, but settled lighting is much brighter than this curve alone.
-            int shade = Math.round(255 * (0.5f + 0.5f * LodColors.lightBrightness(skyLight[k])));
-            g.topColor[k] = shadeColor(g.topColor[k], shade);
-            g.wallColor[k] = shadeColor(g.wallColor[k], shade);
-            g.fillColor[k] = shadeColor(g.fillColor[k], shade);
-            g.deepColor[k] = shadeColor(g.deepColor[k], shade);
+            // Only half of the estimated darkening: the estimate is crude (real crowns have gaps), and the
+            // real ground under trees is lit more than it suggests once lighting has settled.
+            groundLight[k] = !cr.present[k] ? 15 : 15 - (15 - Math.max(0, skyLight[k]) + 1) / 2;
+            if (in.water[k])
+                groundLight[k] = LodColors.floorLight(in.aux[k]);
         }
     }
 
     private final int[] skyLight = new int[CELL_COUNT];
+    /** Sky light level of the ground layer's faces (for water: at the sea floor). */
+    private final int[] groundLight = new int[CELL_COUNT];
+
+    private static int lightBits(int light) {
+        return Math.max(0, Math.min(15, light)) << 20;
+    }
 
     public Result build(Input in) {
         buf.clear();
@@ -257,7 +262,7 @@ public final class LodMesher {
 
     private void emitLayer(Input in, Layer L, int c, float ox, float oz) {
         int skirt = Math.max(4, 4 * c);
-        java.util.Arrays.fill(used, false);
+        Arrays.fill(used, false);
         computeAo(in, L);
 
         // Tops, greedy-merged over equal height, color and texture where there is no occlusion.
@@ -284,7 +289,7 @@ public final class LodMesher {
                         used[(j + b) * CELLS + i + a] = true;
                 float x0 = ox + i * c - eps, x1 = ox + (i + w) * c + eps, z0 = oz + j * c - eps, z1 = oz + (j + d) * c + eps;
                 boolean water = L == groundLayer && in.water[k];
-                int info = L.topIcon[k] | (water ? 1 << 18 : 0);
+                int info = L.topIcon[k] | (water ? 1 << 18 : 0) | lightBits(L == groundLayer ? groundLight[k] : 15);
                 int aux = water ? rgba(in.aux[k]) : 0;
                 int ao = cornerAo[k];
                 int col = L.topColor[k];
@@ -309,9 +314,11 @@ public final class LodMesher {
                 int runStart = -1, runTop = 0, runBottom = 0, runColor = 0, runIcon = 0, runAux = 0, runFill = 0, runFillIcon = 0;
                 int runDeep = 0, runDeepIcon = 0;
                 boolean runWater = false;
+                int runLight = 15;
                 for (int pos = 0; pos <= CELLS; pos++) {
                     int top = 0, bottom = 0, col = 0, icon = 0, aux = 0, fill = 0, fillIcon = 0, deep = 0, deepIcon = 0;
                     boolean face = false, water = false;
+                    int light = 15;
                     if (pos < CELLS) {
                         int i = xFace ? line : pos;
                         int j = xFace ? pos : line;
@@ -335,6 +342,7 @@ public final class LodMesher {
                                 col = L.wallColor[k];
                                 icon = L.wallIcon[k];
                                 aux = water ? in.aux[k] : 0;
+                                light = L == groundLayer ? groundLight[k] : 15;
                                 fill = L.fillColor[k];
                                 fillIcon = L.fillIcon[k];
                                 deep = L.deepColor[k];
@@ -343,11 +351,12 @@ public final class LodMesher {
                         }
                     }
                     if (runStart >= 0 && (!face || top != runTop || bottom != runBottom || col != runColor || icon != runIcon || water != runWater
+                            || light != runLight
                             || fill != runFill || fillIcon != runFillIcon || deep != runDeep || deepIcon != runDeepIcon)) {
                         // Walls get darker towards the bottom: a cheap ambient occlusion that gives the
                         // terraces depth. The darkening is capped for tall walls.
                         int depthShade = Math.max(110, shade - Math.min(runTop - runBottom, 16) * 4);
-                        int axisBits = (xFace ? 1 : 2) << 16 | (runWater ? 1 << 18 : 0);
+                        int axisBits = (xFace ? 1 : 2) << 16 | (runWater ? 1 << 18 : 0) | lightBits(runLight);
                         int auxRgba = runWater ? rgba(runAux) : 0;
                         // Bands from the top: the top block's side (e.g. grass) for one block, the fill
                         // (e.g. dirt) below it, and deep down the rock (stone) that cliffs expose.
@@ -375,6 +384,7 @@ public final class LodMesher {
                         runColor = col;
                         runIcon = icon;
                         runWater = water;
+                        runLight = light;
                         runAux = aux;
                         runFill = fill;
                         runFillIcon = fillIcon;
@@ -404,11 +414,11 @@ public final class LodMesher {
                 z1 = z0 + (box >> 3 & 1) + 1;
                 z0 += box >> 2 & 1;
             }
-            int light = Math.round(255 * LodColors.lightBrightness(skyLight[k] + 1));
+            int lightBits = lightBits(skyLight[k] + 1);
             int col = in.trunkColor[k], icon = in.trunkIcon[k];
-            int cx = rgba(shadeColor(col, 153 * light / 255)), cxb = rgba(shadeColor(col, 110 * light / 255));
-            int cz = rgba(shadeColor(col, 204 * light / 255)), czb = rgba(shadeColor(col, 140 * light / 255));
-            int ix = icon | 1 << 16, iz = icon | 2 << 16;
+            int cx = rgba(shadeColor(col, 153)), cxb = rgba(shadeColor(col, 110));
+            int cz = rgba(shadeColor(col, 204)), czb = rgba(shadeColor(col, 140));
+            int ix = icon | 1 << 16 | lightBits, iz = icon | 2 << 16 | lightBits;
             wall(x0, y0, z1, x0, y1, z1, x0, y1, z0, x0, y0, z0, cx, cxb, 0, ix);
             wall(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, cx, cxb, 0, ix);
             wall(x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0, cz, czb, 0, iz);

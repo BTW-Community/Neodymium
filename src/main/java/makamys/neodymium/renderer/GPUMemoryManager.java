@@ -1,8 +1,10 @@
 package makamys.neodymium.renderer;
 
 import makamys.neodymium.Neodymium;
+import makamys.neodymium.lod.LodProf;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.util.GuiHelper;
+import makamys.neodymium.util.StagingUpload;
 import org.lwjgl.BufferUtils;
 
 import java.nio.ByteBuffer;
@@ -266,18 +268,17 @@ public class GPUMemoryManager {
         if (bytes.remaining() == 0)
             return;
 
-        makamys.neodymium.lod.LodProf.count(makamys.neodymium.lod.LodProf.C_REAL_UPLOAD, bytes.remaining());
-        makamys.neodymium.lod.LodProf.count(makamys.neodymium.lod.LodProf.C_REAL_UPLOADS, 1);
-        glBindBuffer(GL_ARRAY_BUFFER, VBO);
-        glBufferSubData(GL_ARRAY_BUFFER, offset, bytes);
-        glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
+        LodProf.count(LodProf.C_REAL_UPLOAD, bytes.remaining());
+        LodProf.count(LodProf.C_REAL_UPLOADS, 1);
+        // Not glBufferSubData: the VBO is drawn from every frame (see StagingUpload).
+        StagingUpload.upload(VBO, offset, bytes);
     }
     
     private void moveBytesInVBO(long sourceOffsetBytes, long targetOffsetBytes, long sizeBytes) {
         if (sizeBytes == 0)
             return;
 
-        makamys.neodymium.lod.LodProf.count(makamys.neodymium.lod.LodProf.C_REAL_MOVE, sizeBytes);
+        LodProf.count(LodProf.C_REAL_MOVE, sizeBytes);
         var targetEndBytes = targetOffsetBytes + sizeBytes;
         var sourceEndBytes = sourceOffsetBytes + sizeBytes;
 

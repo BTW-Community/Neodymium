@@ -1,13 +1,26 @@
 package makamys.neodymium.util;
 
+import com.sun.management.OperatingSystemMXBean;
+import jdk.jfr.Configuration;
+import jdk.jfr.Recording;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
+import makamys.neodymium.lod.LodColors;
+import makamys.neodymium.lod.LodGenerator;
 import makamys.neodymium.lod.LodManager;
+import makamys.neodymium.lod.LodProf;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.src.Block;
 import net.minecraft.src.EnumGameType;
+import net.minecraft.src.EnumSkyBlock;
+import net.minecraft.src.Material;
 import net.minecraft.src.Minecraft;
+import net.minecraft.src.ResourcePackRepositoryEntry;
+import net.minecraft.src.WorldChunkManager;
 import net.minecraft.src.WorldSettings;
 import net.minecraft.src.WorldType;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GLContext;
@@ -23,7 +36,10 @@ import java.lang.management.ManagementFactory;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Comparator;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /**
@@ -62,6 +78,14 @@ public class AutoTest {
      * up and down (pitch), and move up and down between y 80 and 220, like a player looking around quickly.
      */
     private static final boolean WIGGLE = Boolean.getBoolean("neodymium.autotest.wiggle");
+    /** {@code -Dneodymium.autotest.treeStats=x,z;...}: compare real and LOD stand-in trees around these spots. */
+    private static final String TREE_STATS = System.getProperty("neodymium.autotest.treeStats");
+    /**
+     * {@code -Dneodymium.autotest.switchPack=default|<part of a pack name>}: switch the resource pack after
+     * {@code neodymium.autotest.switchPackTick} (default 300) ticks at the first location.
+     */
+    private static final String SWITCH_PACK = System.getProperty("neodymium.autotest.switchPack");
+    private static final int SWITCH_PACK_TICK = Integer.getInteger("neodymium.autotest.switchPackTick", 300);
 
     private static final int GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX = 0x9048;
     private static final int GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX = 0x9049;
@@ -127,7 +151,7 @@ public class AutoTest {
                     // Uncapped frame rate, so FPS numbers are comparable.
                     mc.gameSettings.limitFramerate = 0;
                     mc.gameSettings.enableVsync = false;
-                    org.lwjgl.opengl.Display.setVSyncEnabled(false);
+                    Display.setVSyncEnabled(false);
                     if (RENDER_DISTANCE >= 0)
                         mc.gameSettings.renderDistance = RENDER_DISTANCE;
                     if (!KEEP_WORLD)
@@ -158,6 +182,16 @@ public class AutoTest {
                 }
                 break;
             case AT_LOCATION:
+                if (stateTicks == 60 && TREE_STATS != null) {
+                    // -Dneodymium.autotest.treeStats=x,z;x,z;... (block coordinates of 16x16 chunk areas)
+                    for (String p : TREE_STATS.split(";")) {
+                        String[] xz = p.split(",");
+                        LodGenerator.treeStatsRequests.add(new int[]{
+                                Integer.parseInt(xz[0].trim()) >> 4, Integer.parseInt(xz[1].trim()) >> 4, 16});
+                    }
+                }
+                if (SWITCH_PACK != null && location == 0 && stateTicks == SWITCH_PACK_TICK)
+                    switchPack(mc, SWITCH_PACK);
                 dismissScreens(mc);
                 keepFlying(mc);
                 if (SHOT_EVERY > 0 && stateTicks % SHOT_EVERY == 0)
@@ -194,11 +228,11 @@ public class AutoTest {
 
     /** Writes biomemap.png (+-8192 blocks around the origin, 32 blocks per pixel) and the nearest spot per biome. */
     private static void biomeMap(Minecraft mc, int ox, int oz) {
-        var server = net.minecraft.server.MinecraftServer.getServer();
-        var wcm = new net.minecraft.src.WorldChunkManager(server.worldServerForDimension(0));
+        var server = MinecraftServer.getServer();
+        var wcm = new WorldChunkManager(server.worldServerForDimension(0));
         int n = 512, step = 32;
         BufferedImage img = new BufferedImage(n, n, BufferedImage.TYPE_INT_RGB);
-        java.util.Map<String, long[]> nearest = new java.util.TreeMap<>();
+        Map<String, long[]> nearest = new TreeMap<>();
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) {
                 int x = ox + (i - n / 2) * step, z = oz + (j - n / 2) * step;
@@ -227,6 +261,50 @@ public class AutoTest {
         for (var e : nearest.entrySet())
             log(String.format("BIOME %-28s nearest (%d, %d) dist %.0f, area %d", e.getKey(), e.getValue()[1], e.getValue()[2],
                     Math.sqrt(e.getValue()[0]), e.getValue()[3]));
+    }
+
+    /** {@code -Dneodymium.autotest.waterDebug=true}: the water column under the player, real vs LOD inputs. */
+    private static void waterDebug(Minecraft mc) {
+        var w = mc.theWorld;
+        int x = (int) Math.floor(mc.thePlayer.posX), z = (int) Math.floor(mc.thePlayer.posZ);
+        int y = w.getHeightValue(x, z) - 1;
+        int top = y;
+        while (y > 0 && w.getBlockMaterial(x, y, z) == Material.water)
+            y--;
+        int depth = top - y;
+        int floorId = w.getBlockId(x, y, z), floorMeta = w.getBlockMetadata(x, y, z);
+        int sky = w.getSavedLightValue(EnumSkyBlock.Sky, x, y + 1, z);
+        int skyTop = w.getSavedLightValue(EnumSkyBlock.Sky, x, top + 1, z);
+        int[] lm = mc.entityRenderer.lightmapColors;
+        int biome = w.getBiomeGenForCoords(x, z).biomeID;
+        int floor = LodColors.floorColor(depth, floorId, floorMeta, biome);
+        int water = LodColors.waterSurfaceColor(biome);
+        log(String.format("WATER at (%d,%d): top y %d, depth %d, floor %d:%d, opacity %d, sky light at floor %d, above water %d, "
+                        + "lightmap[floor] %06X lightmap[240] %06X gamma %.2f | lod floor %06X water %06X | %s",
+                x, z, top, depth, floorId, floorMeta, Block.lightOpacity[floorId == 0 ? 9 : 9], sky, skyTop,
+                lm[sky * 16] & 0xFFFFFF, lm[240] & 0xFFFFFF, mc.gameSettings.gammaSetting, floor & 0xFFFFFF, water & 0xFFFFFF,
+                LodColors.debugWater(biome)));
+        for (int k = 0; k <= 15; k += 3)
+            log(String.format("WATER sky %2d -> lightmap %06X", k, lm[k * 16] & 0xFFFFFF));
+    }
+
+    private static void switchPack(Minecraft mc, String which) {
+        var repo = mc.getResourcePackRepository();
+        repo.updateRepositoryEntriesAll();
+        if (which.equalsIgnoreCase("default")) {
+            repo.setRepositoryEntries();
+        } else {
+            for (Object o : repo.getRepositoryEntriesAll()) {
+                var e = (ResourcePackRepositoryEntry) o;
+                if (e.getResourcePackName().toLowerCase().contains(which.toLowerCase())) {
+                    repo.setRepositoryEntries(e);
+                    break;
+                }
+            }
+        }
+        mc.gameSettings.skin = repo.getResourcePackName();
+        log("switching resource pack to '" + mc.gameSettings.skin + "'");
+        mc.refreshResources();
     }
 
     private static void go(State s) {
@@ -286,6 +364,9 @@ public class AutoTest {
     }
 
     private static void sample(Minecraft mc, String label) {
+        log(LodProf.takeWindow());
+        if (Boolean.getBoolean("neodymium.autotest.waterDebug") && mc.theWorld != null && mc.thePlayer != null)
+            waterDebug(mc);
         if (MOVE_SPEED <= 0)
             System.gc();
         var rt = Runtime.getRuntime();
@@ -297,8 +378,8 @@ public class AutoTest {
         }
         long commit = -1;
         var os = ManagementFactory.getOperatingSystemMXBean();
-        if (os instanceof com.sun.management.OperatingSystemMXBean) {
-            commit = ((com.sun.management.OperatingSystemMXBean) os).getCommittedVirtualMemorySize();
+        if (os instanceof OperatingSystemMXBean) {
+            commit = ((OperatingSystemMXBean) os).getCommittedVirtualMemorySize();
         }
         long vramUsed = -1;
         if (GLContext.getCapabilities().GL_NVX_gpu_memory_info) {
@@ -335,7 +416,7 @@ public class AutoTest {
         log("FINISHED: " + reason);
         if (recording != null) {
             try {
-                java.nio.file.Path path = new File(JFR).toPath();
+                Path path = new File(JFR).toPath();
                 recording.dump(path);
                 log("JFR recording written to " + path);
             } catch (Exception e) {
@@ -353,14 +434,14 @@ public class AutoTest {
 
     /** {@code -Dneodymium.autotest.jfr=<file>}: record a Java Flight Recording (CPU samples every 2 ms) of the run. */
     private static final String JFR = System.getProperty("neodymium.autotest.jfr");
-    private static jdk.jfr.Recording recording;
+    private static Recording recording;
 
     private static void open(Minecraft mc) {
         startNanos = System.nanoTime();
         if (JFR != null) {
             try {
-                recording = new jdk.jfr.Recording(jdk.jfr.Configuration.getConfiguration("profile"));
-                recording.enable("jdk.ExecutionSample").withPeriod(java.time.Duration.ofMillis(2));
+                recording = new Recording(Configuration.getConfiguration("profile"));
+                recording.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(2));
                 recording.start();
                 log("JFR recording started");
             } catch (Exception e) {

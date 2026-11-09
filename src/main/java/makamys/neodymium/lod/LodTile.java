@@ -52,6 +52,8 @@ public final class LodTile {
     public long lastUsedMs;
     /** The region this tile belongs to (tiles are removed together with their region). */
     public LodStore.Region region;
+    /** Index in the renderer's compact copy of the drawn tiles ({@code -1}: not in it). */
+    public int drawSlot = -1;
     /** Distance from the camera at the last selection (client thread). */
     public double selDist;
     /** The parent tile (and its data version) this tile was last seeded from: nothing new to copy if unchanged. */

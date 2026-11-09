@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "EntityRendererMixin",
+    "IntCacheMixin",
     "MinecraftMixin",
     "MixinRenderGlobal",
     "MixinTessellator",
@@ -16,10 +17,14 @@
     "SessionLockMixin",
     "TessellatorAccessor",
     "lod.ChunkLodMixin",
+    "lod.ChunkProviderGenerateLodMixin",
+    "lod.ChunkProviderServerLodMixin",
     "lod.GameSettingsLodMixin",
     "lod.EntityRendererLodMixin",
     "lod.MinecraftServerLodMixin",
-    "lod.TranslucentEdgeLodMixin"
+    "lod.TranslucentEdgeLodMixin",
+    "lod.WorldGenTreesAccessor",
+    "lod.WorldGenHugeTreesAccessor"
   ],
   "injectors": {
     "defaultRequire": 1,

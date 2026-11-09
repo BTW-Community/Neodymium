@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 
+import makamys.neodymium.lod.LodManager;
 import makamys.neodymium.renderer.compat.RenderUtil;
 import makamys.neodymium.renderer.compat.RenderUtilRPLE;
 import makamys.neodymium.renderer.compat.RenderUtilShaderRPLE;
@@ -113,7 +114,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
     	    }
         }
     	rendererWorld = newWorld;
-    	makamys.neodymium.lod.LodManager.onWorldChanged(renderer != null ? newWorld : null);
+    	LodManager.onWorldChanged(renderer != null ? newWorld : null);
     }
     
     /*@SubscribeEvent
@@ -185,7 +186,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
 
     public void onClientTick() {
         if(!Config.enabled) return;
-        makamys.neodymium.lod.LodManager.onClientTickStatic();
+        LodManager.onClientTickStatic();
         if(isActive()) {
             if(Config.hotswap) {
                 if(Config.reloadIfChanged(CONFIG_RELOAD_INFO)) {
@@ -236,7 +237,7 @@ public class Neodymium implements ModInitializer, PreLaunchEntrypoint
             return;
 
         if(phase == Phase.START) {
-            makamys.neodymium.lod.LodManager.onFrameStart();
+            LodManager.onFrameStart();
             EntityPlayer player = Minecraft.getMinecraft().thePlayer;
             World world = player != null ? player.worldObj : null;
             if(world != getRendererWorld()) {

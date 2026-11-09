@@ -13,7 +13,7 @@ import static makamys.neodymium.lod.LodMath.*;
 /** Reads and writes LOD regions (16x16 tiles of one level) as small gzip files. Thread-safe (no state). */
 public final class LodRegionIO {
     private static final int MAGIC = 0x4E444C44; // "NDLD"
-    private static final int VERSION = 9; // bump when sampling/colors change, so old caches are rebuilt
+    private static final int VERSION = 12; // bump when sampling/colors change, so old caches are rebuilt
 
     /** An immutable copy of a tile's cells, safe to hand to another thread. */
     public static final class TileData {
@@ -51,14 +51,14 @@ public final class LodRegionIO {
         return new File(dir, "L" + level + File.separator + rx + "." + rz + ".lod");
     }
 
-    /** @param gammaKey the gamma setting colors are built for: data built for another one is not used */
-    public static List<TileData> read(File dir, int level, int rx, int rz, int gammaKey) throws IOException {
+    /** @param colorSignature the block colors the data must be built with ({@link LodColors#signature()}) */
+    public static List<TileData> read(File dir, int level, int rx, int rz, int colorSignature) throws IOException {
         File f = fileFor(dir, level, rx, rz);
         List<TileData> out = new ArrayList<>();
         if (!f.isFile())
             return out;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(new FileInputStream(f))))) {
-            if (in.readInt() != MAGIC || in.readInt() != VERSION || in.readInt() != gammaKey)
+            if (in.readInt() != MAGIC || in.readInt() != VERSION || in.readInt() != colorSignature)
                 return out;
             if (in.readInt() != level || in.readInt() != rx || in.readInt() != rz)
                 return out;
@@ -91,7 +91,7 @@ public final class LodRegionIO {
         return out;
     }
 
-    public static void write(File dir, int level, int rx, int rz, List<TileData> tiles, int gammaKey) throws IOException {
+    public static void write(File dir, int level, int rx, int rz, List<TileData> tiles, int colorSignature) throws IOException {
         File f = fileFor(dir, level, rx, rz);
         f.getParentFile().mkdirs();
         File tmp = new File(f.getPath() + ".tmp");
@@ -102,7 +102,7 @@ public final class LodRegionIO {
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(tmp))))) {
             out.writeInt(MAGIC);
             out.writeInt(VERSION);
-            out.writeInt(gammaKey);
+            out.writeInt(colorSignature);
             out.writeInt(level);
             out.writeInt(rx);
             out.writeInt(rz);

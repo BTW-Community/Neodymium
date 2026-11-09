@@ -1,12 +1,17 @@
 package makamys.neodymium.lod;
 
+import makamys.neodymium.util.StagingUpload;
 import makamys.neodymium.util.Util;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GLContext;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -29,7 +34,17 @@ public final class LodGpu {
      * itself stalls the driver for hundreds of ms once it is big.)
      */
     private static final int PAGE_VERTICES = 2 << 20;           // 48 MB
-    private static final int MAX_PAGES = 24;                     // ~1.1 GB
+    /** Pages there may be at most: 30% of the GPU's memory where the driver tells it, 1.1 to 3 GB. */
+    private int maxPages = 24;
+    private static final int MIN_PAGES = 24, MAX_PAGES_LIMIT = 64;
+
+    /**
+     * Freed ranges wait a few frames before they are reused: the GPU may still be drawing the previous frames
+     * from them, and uploading into such a range makes the driver wait for it.
+     */
+    private static final int REUSE_DELAY_FRAMES = 3;
+    private final ArrayDeque<long[]> pendingFree = new ArrayDeque<>(); // {frame, page, start, n}
+    private long frame;
 
     private int program;
     private int uModelView, uProj, uRenderOffset, uFogColor, uFogStartEnd, uFogMode, uFogDensity, uSkyLight,
@@ -58,6 +73,8 @@ public final class LodGpu {
     private IntBuffer counts = BufferUtils.createIntBuffer(4096);
     private int[] pageStart = new int[0], pagePos = new int[0];
     private final FloatBuffer projBuf = BufferUtils.createFloatBuffer(16);
+    private final FloatBuffer lightBuf = BufferUtils.createFloatBuffer(48);
+    private int uWaterK;
 
     // GPU timing of the LOD pass (ping-pong queries, read a frame late so they never stall)
     private final int[] queries = new int[2];
@@ -80,6 +97,7 @@ public final class LodGpu {
         uFogDensity = glGetUniformLocation(program, "fogDensity");
         uFogEnabled = glGetUniformLocation(program, "fogEnabled");
         uSkyLight = glGetUniformLocation(program, "skyLight");
+        uWaterK = glGetUniformLocation(program, "waterTransmission");
         uMask = glGetUniformLocation(program, "mask");
         uAnchorChunk = glGetUniformLocation(program, "anchorChunk");
         uCamChunk = glGetUniformLocation(program, "camChunk");
@@ -88,10 +106,19 @@ public final class LodGpu {
         uIcons = glGetUniformLocation(program, "icons");
         iconTex = glGenTextures();
 
+        maxPages = MIN_PAGES;
+        try {
+            if (GLContext.getCapabilities().GL_NVX_gpu_memory_info) {
+                long totalKb = glGetInteger(0x9048); // GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+                long pageBytes = (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES;
+                maxPages = (int) Math.max(MIN_PAGES, Math.min(MAX_PAGES_LIMIT, totalKb * 1024L * 3 / 10 / pageBytes));
+            }
+        } catch (Throwable ignored) {
+        }
         addPage();
 
-        timerSupported = org.lwjgl.opengl.GLContext.getCapabilities().OpenGL33
-                || org.lwjgl.opengl.GLContext.getCapabilities().GL_ARB_timer_query;
+        timerSupported = GLContext.getCapabilities().OpenGL33
+                || GLContext.getCapabilities().GL_ARB_timer_query;
         if (timerSupported) {
             queries[0] = glGenQueries();
             queries[1] = glGenQueries();
@@ -184,6 +211,7 @@ public final class LodGpu {
             glDeleteBuffers(p.vbo);
         }
         pages.clear();
+        pendingFree.clear();
         if (maskTex != 0)
             glDeleteTextures(maskTex);
         if (iconTex != 0)
@@ -202,6 +230,11 @@ public final class LodGpu {
         for (Page p : pages)
             n += p.used;
         return n * LodMesher.VERTEX_BYTES;
+    }
+
+    /** The most vertex storage there can be (all pages). */
+    public long maxBytes() {
+        return (long) maxPages * PAGE_VERTICES * LodMesher.VERTEX_BYTES;
     }
 
     public long capacityBytes() {
@@ -226,10 +259,9 @@ public final class LodGpu {
         staging.clear();
         staging.put(r.data);
         staging.flip();
-        glBindBuffer(GL_ARRAY_BUFFER, pages.get(t.gpuPage).vbo);
-        glBufferSubData(GL_ARRAY_BUFFER, (long) first * LodMesher.VERTEX_BYTES, staging);
+        // Not glBufferSubData: the pages are drawn from every frame (see StagingUpload).
+        StagingUpload.upload(pages.get(t.gpuPage).vbo, (long) first * LodMesher.VERTEX_BYTES, staging);
         LodProf.count(LodProf.C_LOD_UPLOAD, r.data.length);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
         t.gpuFirstVertex = first;
         t.gpuVertexCount = r.vertexCount;
         return true;
@@ -239,9 +271,20 @@ public final class LodGpu {
     public void release(LodTile t) {
         if (t.gpuFirstVertex >= 0 && t.gpuFirstVertex != Integer.MAX_VALUE && t.gpuVertexCount > 0
                 && t.gpuPage < pages.size())
-            freeRange(pages.get(t.gpuPage), t.gpuFirstVertex, t.gpuVertexCount);
+            pendingFree.add(new long[]{frame, t.gpuPage, t.gpuFirstVertex, t.gpuVertexCount});
         t.gpuFirstVertex = -1;
         t.gpuVertexCount = 0;
+    }
+
+    /** Called once per frame: ranges freed long enough ago become reusable. */
+    public void nextFrame() {
+        frame++;
+        long[] e;
+        while ((e = pendingFree.peek()) != null && frame - e[0] >= REUSE_DELAY_FRAMES) {
+            pendingFree.poll();
+            if (e[1] < pages.size())
+                freeRange(pages.get((int) e[1]), (int) e[2], (int) e[3]);
+        }
     }
 
     /** Allocates {@code n} vertices for a tile (sets its page), or returns -1 if the storage is full. */
@@ -250,7 +293,7 @@ public final class LodGpu {
             return -1;
         for (int i = 0; i <= pages.size(); i++) {
             if (i == pages.size()) {
-                if (pages.size() >= MAX_PAGES)
+                if (pages.size() >= maxPages)
                     return -1;
                 addPage();
             }
@@ -323,13 +366,12 @@ public final class LodGpu {
         return projBuf;
     }
 
-    public void draw(List<LodTile> tiles, FloatBuffer modelView, FloatBuffer proj, float offX, float offY, float offZ,
+    /** Draws the meshes {@code slots[0..nSlots)} of the given per-slot page, first vertex and vertex count arrays. */
+    public void draw(int[] slots, int nSlots, int[] slotPage, int[] slotFirst, int[] slotCount, FloatBuffer modelView,
+                     FloatBuffer proj, float offX, float offY, float offZ,
                      float[] fogColor, float fogStart, float fogEnd, int fogMode, float fogDensity, boolean fogEnabled,
-                     int skyLightRgb, int anchorChunkX, int anchorChunkZ, int camChunkX, int camChunkZ, float realFar) {
-        int n = 0;
-        for (LodTile t : tiles)
-            if (t.gpuVertexCount > 0)
-                n++;
+                     int[] skyLightmap, int anchorChunkX, int anchorChunkZ, int camChunkX, int camChunkZ, float realFar) {
+        int n = nSlots;
         if (n == 0)
             return;
         if (firsts.capacity() < n) {
@@ -359,7 +401,14 @@ public final class LodGpu {
         glUniform1i(uFogMode, fogMode);
         glUniform1f(uFogDensity, fogDensity);
         glUniform1i(uFogEnabled, fogEnabled ? 1 : 0);
-        glUniform3f(uSkyLight, ((skyLightRgb >> 16) & 255) / 255f, ((skyLightRgb >> 8) & 255) / 255f, (skyLightRgb & 255) / 255f);
+        lightBuf.clear();
+        for (int l = 0; l < 16; l++) {
+            int c = skyLightmap[l];
+            lightBuf.put(((c >> 16) & 255) / 255f).put(((c >> 8) & 255) / 255f).put((c & 255) / 255f);
+        }
+        lightBuf.flip();
+        glUniform3(uSkyLight, lightBuf);
+        glUniform1f(uWaterK, LodColors.waterTransmission());
         glUniform1i(uMask, 7);
         glUniform2i(uAnchorChunk, anchorChunkX, anchorChunkZ);
         glUniform2i(uCamChunk, camChunkX, camChunkZ);
@@ -380,7 +429,7 @@ public final class LodGpu {
         int q = queryIndex;
         if (timerSupported) {
             if (queryIssued[q] && glGetQueryObjecti(queries[q], GL_QUERY_RESULT_AVAILABLE) != 0) {
-                long ns = org.lwjgl.opengl.GL33.glGetQueryObjecti64(queries[q], GL_QUERY_RESULT);
+                long ns = GL33.glGetQueryObjecti64(queries[q], GL_QUERY_RESULT);
                 gpuMicros = gpuMicros == 0 ? ns / 1000.0 : gpuMicros * 0.95 + ns / 1000.0 * 0.05;
                 queryIssued[q] = false;
             }
@@ -400,10 +449,12 @@ public final class LodGpu {
         int np = pages.size();
         if (pageStart.length < np + 1)
             pageStart = new int[np + 1];
-        java.util.Arrays.fill(pageStart, 0, np + 1, 0);
-        for (LodTile t : tiles)
-            if (t.gpuVertexCount > 0 && t.gpuPage < np)
-                pageStart[t.gpuPage + 1]++;
+        Arrays.fill(pageStart, 0, np + 1, 0);
+        for (int k = 0; k < nSlots; k++) {
+            int p = slotPage[slots[k]];
+            if (p < np)
+                pageStart[p + 1]++;
+        }
         for (int pi = 0; pi < np; pi++)
             pageStart[pi + 1] += pageStart[pi];
         firsts.clear();
@@ -411,11 +462,12 @@ public final class LodGpu {
         if (pagePos.length < np)
             pagePos = new int[np];
         System.arraycopy(pageStart, 0, pagePos, 0, np);
-        for (LodTile t : tiles) {
-            if (t.gpuVertexCount > 0 && t.gpuPage < np) {
-                int at = pagePos[t.gpuPage]++;
-                firsts.put(at, t.gpuFirstVertex);
-                counts.put(at, t.gpuVertexCount);
+        for (int k = 0; k < nSlots; k++) {
+            int s = slots[k], p = slotPage[s];
+            if (p < np) {
+                int at = pagePos[p]++;
+                firsts.put(at, slotFirst[s]);
+                counts.put(at, slotCount[s]);
             }
         }
         for (int pi = 0; pi < np; pi++) {

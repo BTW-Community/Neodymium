@@ -5,6 +5,7 @@ import static makamys.neodymium.Constants.PROTOCOL;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.file.Path;
@@ -120,7 +121,7 @@ public class VirtualJar {
                 return jar.getInputStream(filePath);
             }
 
-            public java.io.OutputStream getOutputStream() throws IOException {
+            public OutputStream getOutputStream() throws IOException {
                 return super.getOutputStream();
             }
             

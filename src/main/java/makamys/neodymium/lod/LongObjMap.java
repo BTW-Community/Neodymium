@@ -1,5 +1,6 @@
 package makamys.neodymium.lod;
 
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 
@@ -121,7 +122,7 @@ final class LongObjMap<V> {
     }
 
     void clear() {
-        java.util.Arrays.fill(vals, null);
+        Arrays.fill(vals, null);
         size = 0;
     }
 

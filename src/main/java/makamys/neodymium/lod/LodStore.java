@@ -20,6 +20,8 @@ public final class LodStore {
         public final int level, rx, rz;
         public int state = REGION_LOADING;
         public boolean dirty;
+        /** Waiting in the renderer's save queue. */
+        public boolean saveQueued;
         public long lastUsedMs;
         public final List<LodTile> tiles = new ArrayList<>();
 
@@ -389,7 +391,7 @@ public final class LodStore {
                 for (int i = 0; i < n; i++) {
                     int max = 0, sum = 0, cnt = 0, best = -1;
                     int[] hs = scratchH, ks = scratchK;
-                    int r = 0, g = 0, b = 0, ar = 0, ag = 0, ab = 0;
+                    int r = 0, g = 0, b = 0, ar = 0, ag = 0, ab = 0, aa = 0;
                     for (int dj = 0; dj < 2; dj++) {
                         for (int di = 0; di < 2; di++) {
                             int k = (j * 2 + dj) * pn + (i * 2 + di);
@@ -411,6 +413,7 @@ public final class LodStore {
                             ar += (av >> 16) & 255;
                             ag += (av >> 8) & 255;
                             ab += av & 255;
+                            aa += av >>> 24;
                         }
                     }
                     int k = j * n + i;
@@ -429,7 +432,8 @@ public final class LodStore {
                         h[k] = (short) hs[sel];
                         best = ks[sel];
                         c[k] = quantize(0xFF000000 | (r / cnt) << 16 | (g / cnt) << 8 | (b / cnt));
-                        a[k] = quantize(0xFF000000 | (ar / cnt) << 16 | (ag / cnt) << 8 | (ab / cnt));
+                        // The alpha byte of aux colors is the sea floor's light level (see LodColors.floorColor).
+                        a[k] = quantize((aa / cnt) << 24 | (ar / cnt) << 16 | (ag / cnt) << 8 | (ab / cnt));
                         // Block types: the most common among the children (ties: the selected one), so
                         // e.g. the log tip of a conifer doesn't make a whole coarse cell look like wood.
                         pyrT[l][k] = commonState(pyrT[l - 1], ks, cnt, best);
@@ -509,11 +513,12 @@ public final class LodStore {
 
     /** Quantizing colors lets neighboring cells merge into larger quads. */
     /** Rounds colors to multiples of 4 (so equal-looking cells merge), to the nearest: no darkening. */
+    /** Rounds the color channels (better compression); the alpha byte carries data and is kept. */
     static int quantize(int argb) {
         int r = Math.min(252, ((argb >> 16 & 255) + 2) & ~3);
         int g = Math.min(252, ((argb >> 8 & 255) + 2) & ~3);
         int b = Math.min(252, ((argb & 255) + 2) & ~3);
-        return 0xFF000000 | r << 16 | g << 8 | b;
+        return argb & 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     /**

@@ -5,6 +5,7 @@ import org.lwjgl.BufferUtils;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,10 +48,29 @@ public final class LodColors {
         float waterAlpha;
         /** Premultiplied average of the water texture: what blending it over black gives. */
         float[] waterPremul = {0.13f, 0.18f, 0.66f};
+
+        /** Hash of everything the stored LOD colors are derived from. */
+        int signature() {
+            int h = Arrays.hashCode(topBase);
+            h = h * 31 + Arrays.hashCode(sideBase);
+            h = h * 31 + Arrays.hashCode(topTint);
+            h = h * 31 + Arrays.hashCode(sideTint);
+            h = h * 31 + Arrays.hashCode(biomeGrass);
+            h = h * 31 + Arrays.hashCode(biomeFoliage);
+            h = h * 31 + Arrays.hashCode(biomeWater);
+            h = h * 31 + Arrays.hashCode(grassOverlay);
+            h = h * 31 + snowSideColor;
+            h = h * 31 + Float.floatToIntBits(waterAlpha);
+            h = h * 31 + Arrays.hashCode(waterPremul);
+            return h == 0 ? 1 : h;
+        }
     }
 
     private static volatile Table table;
     private static int builtForTexture = -1;
+    private static Icon builtForIcon;
+    /** Identifies the colors (they depend on the resource pack); 0 until built. */
+    private static volatile int signature;
     /** Incremented whenever the table is rebuilt (the GPU icon table follows it). */
     public static volatile int version;
 
@@ -60,6 +80,19 @@ public final class LodColors {
         return table != null;
     }
 
+    /** Identifies the current block colors: LOD data built with other colors is outdated. 0 until built. */
+    public static int signature() {
+        return signature;
+    }
+
+    private static Icon referenceIcon() {
+        try {
+            return Block.stone != null ? Block.stone.getIcon(1, 0) : null;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     /** (Re)builds the tables if the block atlas changed. Needs a current GL context. */
     public static void ensureBuilt() {
         Minecraft mc = Minecraft.getMinecraft();
@@ -67,11 +100,16 @@ public final class LodColors {
         if (tex == null)
             return;
         int texId = tex.getGlTextureId();
-        if (table != null && texId == builtForTexture)
+        // A resource pack change re-stitches the atlas into the same texture, but registers new icons: a
+        // different icon object for a reference block means the atlas (and its colors) changed.
+        Icon reference = referenceIcon();
+        if (table != null && texId == builtForTexture && reference == builtForIcon)
             return;
         long t0 = System.nanoTime();
         table = build(texId);
         builtForTexture = texId;
+        builtForIcon = reference;
+        signature = table.signature();
         System.out.println(String.format("[Neodymium LOD] Built block colors for atlas %d in %.1f ms", texId, (System.nanoTime() - t0) / 1e6));
         version++;
     }
@@ -331,73 +369,49 @@ public final class LodColors {
     }
 
     /**
-     * Daylight brightness of each sky light level relative to full sky light, as the real terrain's
-     * lightmap shows it: the light curve, then the gamma ("Brightness") setting, which brightens dim light a
-     * lot (with "Bright", light level 9 is ~75% instead of ~30%). LOD terrain is multiplied by the full
-     * sky light color in the shader, so only the ratio is needed here.
+     * The sea floor as seen through water: its top color (unlit; the shader lights it with the game's
+     * lightmap), with the sky light level left at its depth in the alpha byte ({@code 0xF0 | level}).
      */
-    private static volatile float[] skyCurve = rawCurve();
-    private static volatile int gammaKey = -1;
-
-    private static float[] rawCurve() {
-        float[] c = new float[16];
-        for (int i = 0; i < 16; i++)
-            c[i] = brightness(i);
-        return c;
-    }
-
-    /** Quantized gamma setting the LOD colors are built for (colors are cached, so small changes are ignored). */
-    public static int gammaKey(float gamma) {
-        return Math.round(Math.max(0f, Math.min(1f, gamma)) * 20f);
-    }
-
-    public static int gammaKey() {
-        return gammaKey;
-    }
-
-    /**
-     * Rebuilds the curve for a gamma setting, following {@code EntityRenderer.updateLightmap} at full daylight
-     * without block light. {@code table} is the world's light brightness table (null: vanilla's).
-     */
-    public static void setLighting(int gammaKey, float[] table) {
-        float gamma = gammaKey / 20f;
-        float[] c = new float[16];
-        for (int i = 0; i < 16; i++) {
-            float sky = table != null && table.length == 16 ? table[i] : brightness(i);
-            float v = sky * 0.96f + 0.03f;
-            float inv = 1f - v;
-            v = v * (1f - gamma) + (1f - inv * inv * inv * inv) * gamma;
-            c[i] = Math.max(0f, Math.min(1f, v * 0.96f + 0.03f));
-        }
-        float full = Math.max(1e-3f, c[15]);
-        for (int i = 0; i < 16; i++)
-            c[i] = Math.min(1f, c[i] / full);
-        skyCurve = c;
-        LodColors.gammaKey = gammaKey;
-    }
-
-    /** The sea floor as seen through water: its top color, lit by the skylight left at that depth. */
     public static int floorColor(int depth, int floorId, int floorMeta, int biome) {
         int c = floorId > 0 ? topColor(floorId, floorMeta, biome) : 0xFF303030;
         int opacity = Block.waterStill != null ? Block.lightOpacity[Block.waterStill.blockID] : 3;
-        float b = lightBrightness(15 - opacity * depth);
-        return scale(c, b);
+        int light = Math.max(0, Math.min(15, 15 - opacity * depth));
+        return (0xF0 | light) << 24 | (c & 0xFFFFFF);
+    }
+
+    /** The sky light level stored with a sea floor color (15 for other colors). */
+    public static int floorLight(int floorColor) {
+        int a = floorColor >>> 24;
+        return a >= 0xF0 ? a & 15 : 15;
     }
 
     /**
-     * Real water: the (tinted) water texture, alpha-blended texel by texel over the lit sea floor, i.e.
-     * premultiplied texture + (1 - alpha) * floor.
+     * Real water is the (tinted) water texture alpha-blended texel by texel over the lit sea floor, i.e.
+     * premultiplied texture + (1 - alpha) * floor. This is the first part (lit like the surface); the shader
+     * adds the floor with {@link #waterTransmission()}.
      */
-    public static int waterColor(int biome, int floorColor) {
+    public static int waterSurfaceColor(int biome) {
         Table t = table;
         if (t == null)
             return 0xFF3F51C0;
         int tint = t.biomeWater[biome & 255];
-        float k = 1f - t.waterAlpha;
-        float r = t.waterPremul[0] * ((tint >> 16) & 255) / 255f + k * ((floorColor >> 16) & 255) / 255f;
-        float g = t.waterPremul[1] * ((tint >> 8) & 255) / 255f + k * ((floorColor >> 8) & 255) / 255f;
-        float b = t.waterPremul[2] * (tint & 255) / 255f + k * (floorColor & 255) / 255f;
-        return rgb(r, g, b);
+        return rgb(t.waterPremul[0] * ((tint >> 16) & 255) / 255f, t.waterPremul[1] * ((tint >> 8) & 255) / 255f,
+                t.waterPremul[2] * (tint & 255) / 255f);
+    }
+
+    /** How much of the sea floor shows through the water texture: 1 - its average alpha. */
+    public static float waterTransmission() {
+        Table t = table;
+        return t == null ? 0.3f : 1f - t.waterAlpha;
+    }
+
+    /** Test only: the water compositing inputs, for comparing with the real terrain. */
+    public static String debugWater(int biome) {
+        Table t = table;
+        if (t == null)
+            return "no table";
+        return String.format("waterAlpha %.3f premul (%.3f %.3f %.3f) tint %06X", t.waterAlpha, t.waterPremul[0], t.waterPremul[1],
+                t.waterPremul[2], t.biomeWater[biome & 255] & 0xFFFFFF);
     }
 
     /** Side of a snow-covered grass block. */
@@ -444,11 +458,6 @@ public final class LodColors {
         int r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
         float luma = 0.3f * r + 0.59f * g + 0.11f * b;
         return rgb((r + (luma - r) * amount) / 255f, (g + (luma - g) * amount) / 255f, (b + (luma - b) * amount) / 255f);
-    }
-
-    /** Brightness of a sky light level as the real terrain shows it (see {@link #setLighting}), 1 at full light. */
-    public static float lightBrightness(int light) {
-        return skyCurve[Math.max(0, Math.min(15, light))];
     }
 
     /**

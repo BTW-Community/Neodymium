@@ -1,26 +1,31 @@
 package makamys.neodymium.lod;
 
+import makamys.neodymium.util.AutoTest;
+import org.lwjgl.opengl.GLContext;
+
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
+import java.time.LocalTime;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL33.*;
 
 /**
- * Frame spike logger (client thread), for automated tests only ({@link makamys.neodymium.util.AutoTest}):
+ * Frame spike logger (client thread), for automated tests only ({@link AutoTest}):
  * every frame slower than 40 ms is logged with the time the LOD code spent in each phase during it, and GC
  * time; frames the GPU took that long for are logged with where the GPU time went (between timestamp marks)
  * and the GPU traffic of that frame.
  */
 public final class LodProf {
-    public static final boolean ENABLED = makamys.neodymium.util.AutoTest.ENABLED;
+    public static final boolean ENABLED = AutoTest.ENABLED;
     private static final long SPIKE_NS = 40_000_000L;
 
     public static final int QUEUE = 0, DIRTY = 1, SELECT = 2, REQUEST = 3, MESH_REQ = 4, EVICT = 5, SAVE = 6,
-            RENDER = 7, UPLOAD = 8, DRAW = 9, SAMPLE = 10, APPLY = 11, COLORS = 12, PREDRAW = 13;
+            RENDER = 7, UPLOAD = 8, DRAW = 9, SAMPLE = 10, APPLY = 11, COLORS = 12, PREDRAW = 13, PRE_TILES = 14, PRE_GL = 15;
     private static final String[] NAMES = {"queue", "dirty", "select", "request", "meshReq", "evict", "save",
-            "render", "upload", "draw", "sample", "apply", "colors", "predraw"};
+            "render", "upload", "draw", "sample", "apply", "colors", "predraw", "pre.tiles", "pre.gl"};
     private static final long[] ns = new long[NAMES.length];
     private static final int[] count = new int[NAMES.length];
 
@@ -57,9 +62,26 @@ public final class LodProf {
 
     public static void end(int phase, long t0) {
         if (ENABLED) {
-            ns[phase] += System.nanoTime() - t0;
+            long d = System.nanoTime() - t0;
+            ns[phase] += d;
             count[phase]++;
+            windowNs[phase] += d;
         }
+    }
+
+    private static final long[] windowNs = new long[NAMES.length];
+    private static long windowFrames;
+
+    /** Average main-thread time per frame of each phase since the last call (for AutoTest's periodic samples). */
+    public static String takeWindow() {
+        StringBuilder sb = new StringBuilder("LOD main thread per frame:");
+        long frames = Math.max(1, windowFrames);
+        for (int i = 0; i < NAMES.length; i++)
+            if (windowNs[i] / frames >= 20_000L)
+                sb.append(String.format(" %s %.2f", NAMES[i], windowNs[i] / 1e6 / frames));
+        Arrays.fill(windowNs, 0);
+        windowFrames = 0;
+        return sb.toString();
     }
 
     public static void count(int c, long n) {
@@ -96,12 +118,12 @@ public final class LodProf {
             StringBuilder sb = new StringBuilder();
             long lod = 0;
             for (int i = 0; i < NAMES.length; i++) {
-                if (i == SAMPLE || i == APPLY || i == UPLOAD || i == DRAW || i == COLORS || i == PREDRAW)
+                if (i == SAMPLE || i == APPLY || i == UPLOAD || i == DRAW || i == COLORS || i >= PREDRAW)
                     continue; // nested in other phases
                 lod += ns[i];
             }
             sb.append(String.format("[Neodymium LOD] slow frame %.1f ms (frame %d, ended %s): lod %.1f ms, gc %d ms (%d)", dt / 1e6,
-                    frameNo - 1, java.time.LocalTime.now(), lod / 1e6, gcMs - lastGcMs, gcCount - lastGcCount));
+                    frameNo - 1, LocalTime.now(), lod / 1e6, gcMs - lastGcMs, gcCount - lastGcCount));
             for (int i = 0; i < NAMES.length; i++)
                 if (ns[i] >= 500_000L)
                     sb.append(String.format(", %s %.1f (%d)", NAMES[i], ns[i] / 1e6, count[i]));
@@ -110,8 +132,9 @@ public final class LodProf {
         lastGcMs = gcMs;
         lastGcCount = gcCount;
         frameStart = now;
-        java.util.Arrays.fill(ns, 0);
-        java.util.Arrays.fill(count, 0);
+        windowFrames++;
+        Arrays.fill(ns, 0);
+        Arrays.fill(count, 0);
         if (!gpuDisabled) {
             try {
                 gpuFrame();
@@ -125,7 +148,7 @@ public final class LodProf {
     /** Reads finished timestamps (in frame order), then starts this frame's slot with its first mark. */
     private static void gpuFrame() {
         if (queries == null) {
-            if (!org.lwjgl.opengl.GLContext.getCapabilities().OpenGL33) {
+            if (!GLContext.getCapabilities().OpenGL33) {
                 gpuDisabled = true;
                 return;
             }
@@ -133,7 +156,7 @@ public final class LodProf {
             for (int s = 0; s < RING; s++)
                 for (int m = 0; m < MARKS; m++)
                     queries[s][m] = glGenQueries();
-            java.util.Arrays.fill(slotFrame, -1);
+            Arrays.fill(slotFrame, -1);
             nextToRead = frameNo;
         }
         // The counters gathered since the last call belong to the previous frame.
@@ -142,7 +165,7 @@ public final class LodProf {
             if (slotFrame[ps] == frameNo - 1)
                 System.arraycopy(counters, 0, slotCounters[ps], 0, counters.length);
         }
-        java.util.Arrays.fill(counters, 0);
+        Arrays.fill(counters, 0);
 
         while (nextToRead < frameNo) {
             int s = (int) (nextToRead % RING);
@@ -174,7 +197,7 @@ public final class LodProf {
         int s = (int) (frameNo % RING);
         if (slotFrame[s] == -1) {
             slotFrame[s] = frameNo;
-            java.util.Arrays.fill(slotCounters[s], 0);
+            Arrays.fill(slotCounters[s], 0);
             glQueryCounter(queries[s][0], GL_TIMESTAMP);
             issued[s][0] = true;
         }
@@ -185,7 +208,7 @@ public final class LodProf {
         if (total <= SPIKE_NS)
             return;
         StringBuilder sb = new StringBuilder(String.format("[Neodymium LOD] slow GPU frame %.1f ms (frame %d, at %s):", total / 1e6,
-                frame, java.time.LocalTime.now()));
+                frame, LocalTime.now()));
         long last = st[0];
         for (int m = 1; m <= MARKS; m++) {
             long t = m < MARKS ? st[m] : nextStart;

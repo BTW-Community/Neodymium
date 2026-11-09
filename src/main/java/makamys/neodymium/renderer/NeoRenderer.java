@@ -5,6 +5,7 @@ import makamys.neodymium.Neodymium;
 import makamys.neodymium.config.Config;
 import makamys.neodymium.ducks.NeodymiumWorldRenderer;
 import makamys.neodymium.lod.LodManager;
+import makamys.neodymium.lod.LodProf;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
 import makamys.neodymium.renderer.attribs.AttributeSet;
 import makamys.neodymium.util.*;
@@ -134,14 +135,14 @@ public class NeoRenderer {
                 updateRenderGlobalStats();
 
             if (opaquePass && !isShadowPass && !Compat.isOptiFineShadersEnabled()) {
-                makamys.neodymium.lod.LodProf.gpuMark(makamys.neodymium.lod.LodProf.M_LOD_START);
+                LodProf.gpuMark(LodProf.M_LOD_START);
                 LodManager.render(modelView, projBuf, eyePosX, eyePosY, eyePosZ);
-                makamys.neodymium.lod.LodProf.gpuMark(makamys.neodymium.lod.LodProf.M_LOD_END);
+                LodProf.gpuMark(LodProf.M_LOD_END);
             }
 
             rendered = render(renderPass, alpha);
             if (!isShadowPass)
-                makamys.neodymium.lod.LodProf.gpuMark(opaquePass ? makamys.neodymium.lod.LodProf.M_REAL0_END : makamys.neodymium.lod.LodProf.M_REAL1_END);
+                LodProf.gpuMark(opaquePass ? LodProf.M_REAL0_END : LodProf.M_REAL1_END);
         }
 
         isFirstPass = false;
@@ -295,6 +296,8 @@ public class NeoRenderer {
                     WorldRenderer wr = ((ChunkMesh) mesh).wr;
                     if (lodActive && !neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).interior)
                         continue; // edge chunk: the LOD terrain covers it
+                    if (lodActive && mem.pass == 0)
+                        LodManager.noteRealChunk(mesh.chunkX(), mesh.chunkZ());
                     if ((shadowPass || wr.isInFrustum) && mesh.visible && isRendererVisible(wr, shadowPass) && shouldRenderMesh(mesh)) {
                         if (mem.piFirst.position() >= mem.piFirst.limit() - 16) {
                             mem.growIndexBuffers();
@@ -762,6 +765,7 @@ public class NeoRenderer {
     public void destroy() {
         if (!hasInited) return;
 
+        StagingUpload.destroy();
         glDeleteProgram(shaderProgramsFog[0]);
         glDeleteProgram(shaderProgramsFog[1]);
         glDeleteProgram(shaderProgramsNoFog[0]);

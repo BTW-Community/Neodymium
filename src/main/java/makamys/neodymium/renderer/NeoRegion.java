@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 
+import makamys.neodymium.util.FrustumHelper;
 import net.minecraft.src.Entity;
 import makamys.neodymium.util.Util;
 
@@ -108,7 +109,7 @@ public class NeoRegion {
      * @param eyePosZ Camera Z position in world space
      * @return true if the region is at least partially visible
      */
-    public boolean testFrustumVisibility(makamys.neodymium.util.FrustumHelper frustum, int frameCounter, double eyePosX, double eyePosY, double eyePosZ) {
+    public boolean testFrustumVisibility(FrustumHelper frustum, int frameCounter, double eyePosX, double eyePosY, double eyePosZ) {
         // Cache frustum test result for current frame
         if (frustumCheckFrame == frameCounter) {
             return isInFrustum;

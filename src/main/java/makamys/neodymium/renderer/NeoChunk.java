@@ -3,7 +3,10 @@ package makamys.neodymium.renderer;
 import java.util.List;
 
 import makamys.neodymium.Neodymium;
+import makamys.neodymium.lod.LodManager;
+import net.minecraft.src.Chunk;
 import net.minecraft.src.Entity;
+import net.minecraft.src.Minecraft;
 
 /** A container for the meshes that compose a chunk (16x256x16 region). It keeps track of which meshes should be made visible and which ones should not. */
 public class NeoChunk {
@@ -28,8 +31,8 @@ public class NeoChunk {
 	public boolean realComplete;
 
 	void updateRealComplete() {
-		net.minecraft.src.Chunk c = net.minecraft.src.Minecraft.getMinecraft().theWorld == null ? null
-				: net.minecraft.src.Minecraft.getMinecraft().theWorld.getChunkFromChunkCoords(x, z);
+		Chunk c = Minecraft.getMinecraft().theWorld == null ? null
+				: Minecraft.getMinecraft().theWorld.getChunkFromChunkCoords(x, z);
 		if (c == null || c.isEmpty()) {
 			realComplete = false;
 			return;
@@ -91,7 +94,7 @@ public class NeoChunk {
 	public void tick() {
         setLOD(2);
         if (((x + z) & 31) == (Neodymium.renderer.frameCount() & 31) && hasChunkMeshes()) {
-            boolean now = makamys.neodymium.lod.LodManager.hasNeighborData(x, z);
+            boolean now = LodManager.hasNeighborData(x, z);
             if (now != interior) {
                 interior = now;
                 Neodymium.renderer.neoChunkChanged(this);
