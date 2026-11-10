@@ -23,18 +23,71 @@ public class NeoChunk {
 	/** All 8 neighbors have block data (edge chunks have unsettled lighting; the LOD covers them). */
 	public boolean interior = true;
 	int builtSections;
-	public boolean realComplete;
+	/** Sections waiting for a rebuild (e.g. after a neighbor chunk arrived) */
+	int dirtySections;
+	/** From the lowest surface point to the top; -1 = not known yet */
+	private int surfaceSections = -1;
+	/** Hides the LOD: the sections in view are built and haven't been rebuilt for a moment. Latched, so later block updates don't bring the LOD back. */
+	private boolean settled;
+	private long completeSinceMs = -1, cleanSinceMs = -1;
+	private int settleFrame = -1;
+	private boolean settleResult;
+	private static final long SETTLE_MS = 300, MAX_WAIT_MS = 2000;
 
-	void updateRealComplete() {
+	/** Called while drawing, with the current frustum; once per frame. */
+	public boolean isSettled(long now) {
+		int frame = renderer.frameCount();
+		if (frame != settleFrame) {
+			settleFrame = frame;
+			settleResult = checkSettled(now);
+		}
+		return settleResult;
+	}
+
+	private boolean checkSettled(long now) {
+		if (!interior || surfaceSections < 0 && !updateSurfaceSections()) {
+			unsettle();
+			return false;
+		}
+		// Vanilla only builds sections in view: one coming into view unbuilt would be a hole.
+		int inView = renderer.sectionsInView(x, z, surfaceSections);
+		if ((inView & ~builtSections) != 0) {
+			unsettle();
+			return false;
+		}
+		if (settled)
+			return true;
+		if (completeSinceMs < 0)
+			completeSinceMs = now;
+		if ((dirtySections & inView) != 0)
+			cleanSinceMs = -1;
+		else if (cleanSinceMs < 0)
+			cleanSinceMs = now;
+		settled = cleanSinceMs >= 0 && now - cleanSinceMs >= SETTLE_MS || now - completeSinceMs >= MAX_WAIT_MS;
+		return settled;
+	}
+
+	void unsettle() {
+		if (settled)
+			LodManager.realChunkLost();
+		settled = false;
+		completeSinceMs = cleanSinceMs = -1;
+	}
+
+	/** Sections changed: the surface range is recomputed when next needed. */
+	void sectionsChanged() {
+		surfaceSections = -1;
+	}
+
+	private boolean updateSurfaceSections() {
 		Chunk c = Minecraft.getMinecraft().theWorld == null ? null
 				: Minecraft.getMinecraft().theWorld.getChunkFromChunkCoords(x, z);
-		if (c == null || c.isEmpty()) {
-			realComplete = false;
-			return;
-		}
+		if (c == null || c.isEmpty())
+			return false;
 		int top = Math.max(0, Math.min(15, c.getTopFilledSegment() >> 4));
-		int need = (2 << top) - 1;
-		realComplete = (builtSections & need) == need;
+		int bottom = Math.max(0, Math.min(top, (c.heightMapMinimum - 1) >> 4));
+		surfaceSections = (2 << top) - (1 << bottom);
+		return true;
 	}
 	
 	NeoRenderer renderer = Neodymium.renderer;
@@ -92,6 +145,8 @@ public class NeoChunk {
             boolean now = LodManager.hasNeighborData(x, z);
             if (now != interior) {
                 interior = now;
+                if (!now)
+                    unsettle();
                 Neodymium.renderer.neoChunkChanged(this);
             }
         }

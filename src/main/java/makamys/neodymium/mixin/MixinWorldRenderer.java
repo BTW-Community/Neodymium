@@ -328,6 +328,12 @@ public abstract class MixinWorldRenderer implements NeodymiumWorldRenderer {
         }
     }*/
 
+    @Inject(method = "markDirty", at = @At("HEAD"))
+    private void preMarkDirty(CallbackInfo ci) {
+        if (Neodymium.isActive())
+            Neodymium.renderer.onWorldRendererDirty((WorldRenderer) (Object) this);
+    }
+
     @Inject(method = "setDontDraw",
             at = @At(value = "HEAD"),
             require = 1)

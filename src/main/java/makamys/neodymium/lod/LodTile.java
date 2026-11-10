@@ -21,6 +21,9 @@ public final class LodTile {
     public final short[] sideState = new short[CELL_COUNT];
     public final short[] ground = new short[CELL_COUNT];
     public final int[] groundColor = new int[CELL_COUNT];
+    public final short[] groundState = new short[CELL_COUNT], groundSideState = new short[CELL_COUNT];
+    /** Thickness of a floating top over the ground; 0 = tree crown. */
+    public final byte[] slab = new byte[CELL_COUNT];
     public final byte[] flags = new byte[CELL_COUNT];
     /** Provisional cells: grid stride of the sample they came from (finer replaces coarser); 0 = exact. */
     public final byte[] provStride = new byte[CELL_COUNT];
@@ -82,9 +85,16 @@ public final class LodTile {
         return n;
     }
 
-    void setGround(int i, int g, int gc) {
+    void setGround(int i, int g, int gc, short gs, short gss, byte sl) {
         ground[i] = (short) g;
         groundColor[i] = gc;
+        groundState[i] = gs;
+        groundSideState[i] = gss;
+        slab[i] = sl;
+    }
+
+    void setGround(int i, LodTile from, int fi) {
+        setGround(i, from.ground[fi], from.groundColor[fi], from.groundState[fi], from.groundSideState[fi], from.slab[fi]);
     }
 
     void setCell(int i, int h, int c, int a, int ts, int ss, byte f) {

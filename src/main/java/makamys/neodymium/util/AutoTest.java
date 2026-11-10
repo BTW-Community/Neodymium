@@ -162,6 +162,8 @@ public class AutoTest {
                         mc.thePlayer.sendChatMessage("/time set " + TIME);
                         mc.thePlayer.sendChatMessage("/gamerule doDaylightCycle false");
                     }
+                    if (Boolean.getBoolean("neodymium.autotest.clearWeather"))
+                        mc.thePlayer.sendChatMessage("/weather clear 1000000");
                     go(State.AT_LOCATION);
                 } else if (stateTicks > 20 * 180) {
                     finish(mc, "timeout waiting for player");
@@ -569,7 +571,9 @@ public class AutoTest {
 
     /** Server thread: tracker radius, ticking area and spawn cap counts. */
     public static void onServerTick(net.minecraft.server.MinecraftServer server) {
-        if (++serverTicks % 100 != 0 || server.worldServers == null || server.worldServers[0] == null)
+        if (++serverTicks == 5 && Boolean.getBoolean("neodymium.autotest.floating") && server.worldServers != null)
+            buildFloating(server.worldServers[0]);
+        if (serverTicks % 100 != 0 || server.worldServers == null || server.worldServers[0] == null)
             return;
         var world = server.worldServers[0];
         int loaded = 0, extension = 0, capAll = 0;
@@ -586,6 +590,41 @@ public class AutoTest {
                 world.theChunkProviderServer.getLoadedChunkCount(), loaded, extension,
                 world.countEntitiesThatApplyToSpawnCap(net.minecraft.src.EntityAnimal.class), capAll,
                 java.util.Arrays.stream(server.tickTimeArray).average().orElse(0) / 1e6));
+    }
+
+    /** East of the origin (the view direction): pillars under each corner of a platform, mid-chunk, and a thick island. */
+    private static void buildFloating(net.minecraft.src.WorldServer w) {
+        int ox = Integer.getInteger("neodymium.autotest.originX", 0), oz = Integer.getInteger("neodymium.autotest.originZ", 0);
+        int dist = Integer.getInteger("neodymium.autotest.floatingDist", 50), rowStep = Integer.getInteger("neodymium.autotest.floatingRowStep", 16);
+        for (int v = 0; v < 8; v++) {
+            int sx = v % 4 < 2 ? -1 : 1, sz = v % 2 == 0 ? -1 : 1;
+            int px = ((ox + dist + (v / 4) * rowStep) & ~15) + 8, pz = (oz & ~15) + 8 + (v % 4 - 2) * 16;
+            w.getBlockId(px, 64, pz);
+            int g = w.getHeightValue(px, pz);
+            for (int y = g; y < g + 30; y++)
+                w.setBlock(px, y, pz, Block.dirt.blockID);
+            // A 2 high block beside the pillar's foot, under the platform
+            w.setBlock(px + sx, w.getHeightValue(px + sx, pz), pz, Block.dirt.blockID);
+            w.setBlock(px + sx, w.getHeightValue(px + sx, pz), pz, Block.grass.blockID);
+            for (int dx = 0; dx <= 5; dx++)
+                for (int dz = 0; dz <= 5; dz++)
+                    w.setBlock(px + sx * dx, g + 30, pz + sz * dz, Block.grass.blockID);
+            log("FLOATING pillar " + v + " at " + px + "," + pz + " ground " + g + " platform towards " + sx + "," + sz);
+        }
+        int ix = ox + 90, iz = oz + 18;
+        w.getBlockId(ix, 64, iz);
+        int base = w.getHeightValue(ix, iz) + 30;
+        for (int dx = -5; dx <= 5; dx++)
+            for (int dz = -5; dz <= 5; dz++)
+                for (int y = 0; y < 7; y++)
+                    w.setBlock(ix + dx, base + y, iz + dz, y == 6 ? Block.grass.blockID : y >= 4 ? Block.dirt.blockID : Block.stone.blockID);
+        log("FLOATING island at " + ix + "," + iz + " y " + base);
+        // Far chunks get their LOD from disk: save them with the structures.
+        try {
+            w.saveAllChunks(true, null);
+        } catch (Exception e) {
+            log("FLOATING save failed: " + e);
+        }
     }
 
     private static void finish(Minecraft mc, String reason) {

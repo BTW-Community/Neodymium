@@ -33,6 +33,8 @@ public final class LodColors {
         int dirtState;
         float waterAlpha;
         float[] waterPremul = {0.13f, 0.18f, 0.66f};
+        float iceAlpha = 1f;
+        float[] icePremul;
 
         int signature() {
             int h = Arrays.hashCode(topBase);
@@ -46,6 +48,7 @@ public final class LodColors {
             h = h * 31 + snowSideColor;
             h = h * 31 + Float.floatToIntBits(waterAlpha);
             h = h * 31 + Arrays.hashCode(waterPremul);
+            h = h * 31 + Arrays.hashCode(icePremul);
             return h == 0 ? 1 : h;
         }
     }
@@ -244,6 +247,12 @@ public final class LodColors {
         } else {
             t.waterAlpha = 0.7f;
         }
+        int iceIcon = Block.ice != null ? t.topIcon[Block.ice.blockID << 4] : 0;
+        if (iceIcon > 0) {
+            float[] d = icons.get(iceIcon);
+            t.iceAlpha = d[11];
+            t.icePremul = new float[]{d[12], d[13], d[14]};
+        }
         return t;
     }
 
@@ -380,9 +389,51 @@ public final class LodColors {
                 t.waterPremul[2], t.biomeWater[biome & 255] & 0xFFFFFF);
     }
 
+    /** Real ice is translucent: its texture over the water surface and the floor, lit as seen through the ice. */
+    public static int iceColor(int depth, int floorId, int floorMeta, int biome) {
+        return iceColor(depth, floorId, floorMeta, biome, true);
+    }
+
+    /** What is seen through ice: the water surface and the floor. Walls of ice cells show it (behind real ice faces). */
+    public static int underIceColor(int depth, int floorId, int floorMeta, int biome) {
+        return iceColor(depth, floorId, floorMeta, biome, false);
+    }
+
+    private static int iceColor(int depth, int floorId, int floorMeta, int biome, boolean withIce) {
+        Table t = table;
+        int ice = Block.ice != null ? Block.ice.blockID : 0;
+        if (t == null || t.icePremul == null)
+            return topColor(ice, 0, biome);
+        int iceOpacity = Block.lightOpacity[ice], waterOpacity = Block.waterStill != null ? Block.lightOpacity[Block.waterStill.blockID] : 3;
+        int floor = floorId > 0 ? topColor(floorId, floorMeta, biome) : 0xFF303030;
+        float fb = brightness(Math.max(0, 15 - iceOpacity - waterOpacity * depth)), wb = brightness(Math.max(0, 15 - iceOpacity));
+        float k = depth > 0 ? waterTransmission() : 1f;
+        float[] under = new float[3];
+        int water = waterSurfaceColor(biome);
+        for (int c = 0; c < 3; c++) {
+            int shift = 16 - c * 8;
+            under[c] = k * ((floor >> shift) & 255) / 255f * fb + (depth > 0 ? ((water >> shift) & 255) / 255f * wb : 0f);
+        }
+        if (!withIce)
+            return rgb(under[0], under[1], under[2]);
+        float a = 1f - t.iceAlpha;
+        return rgb(t.icePremul[0] + a * under[0], t.icePremul[1] + a * under[1], t.icePremul[2] + a * under[2]);
+    }
+
     public static int snowySideColor() {
         Table t = table;
         return t != null ? t.snowSideColor : 0xFFD8D8D8;
+    }
+
+    private static boolean snowyGrass(int topState, int sideState) {
+        int side = sideState >> 4;
+        return Block.snow != null && topState >> 4 == Block.snow.blockID && side > 0 && side < Block.blocksList.length
+                && Block.blocksList[side] instanceof BlockGrass;
+    }
+
+    /** Side color of the top block's wall: grass under snow shows its snowy side. */
+    public static int wallColor(int topState, int sideState, int biome) {
+        return snowyGrass(topState, sideState) ? snowySideColor() : sideColor(sideState >> 4, sideState & 15, biome);
     }
 
     public static int fillState(int sideState) {
@@ -444,8 +495,7 @@ public final class LodColors {
     /** Side icon of the top block's wall: grass under snow shows its snowy side. */
     public static int wallIcon(int topState, int sideState) {
         Table t = table;
-        if (t != null && t.snowSideIcon != 0 && Block.snow != null && topState >> 4 == Block.snow.blockID
-                && Block.blocksList[sideState >> 4] instanceof BlockGrass)
+        if (t != null && t.snowSideIcon != 0 && snowyGrass(topState, sideState))
             return t.snowSideIcon;
         return sideIcon(sideState);
     }

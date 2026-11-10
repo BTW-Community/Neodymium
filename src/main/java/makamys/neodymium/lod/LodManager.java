@@ -347,7 +347,7 @@ public final class LodManager {
         }
     }
 
-    /** Mask values: 255 complete, 128 partly built but its water is drawn (LOD water defers to it), 1 partly built. */
+    /** Mask values: 255 settled, 128 not yet but its water is drawn (LOD water defers to it), 1 not yet settled. */
     public static void markRealChunkDrawn(int cx, int cz, boolean complete, boolean translucent) {
         LodManager m = instance;
         if (m == null)
@@ -401,7 +401,16 @@ public final class LodManager {
         int camCx = (int) Math.floor(camX) >> 4, camCz = (int) Math.floor(camZ) >> 4;
         if (Math.max(Math.abs(cx - camCx), Math.abs(cz - camCz)) >= 120)
             return false;
-        return gpu.mask[(cz & 255) << 8 | (cx & 255)] != 0;
+        return gpu.mask[(cz & 255) << 8 | (cx & 255)] == (byte) 255;
+    }
+
+    private boolean reselect;
+
+    /** A real chunk stopped covering its LOD: tiles hidden under it must come back now, not at the next selection. */
+    public static void realChunkLost() {
+        LodManager m = instance;
+        if (m != null)
+            m.reselect = true;
     }
 
     public static void adjustFog(int fogType, float farPlaneDistance) {
@@ -481,7 +490,10 @@ public final class LodManager {
             groundHeight[i] = s.groundHeight[i];
             groundColor[i] = s.groundHeight[i] < s.height[i]
                     ? LodColors.topColor(s.groundBlock[i], s.groundMeta[i] & 15, biome) : 0;
-            if (s.depth[i] > 0) {
+            if (LodSampler.isIce(id)) {
+                colors[i] = LodColors.iceColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
+                aux[i] = LodColors.underIceColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
+            } else if (s.depth[i] > 0) {
                 colors[i] = LodColors.waterSurfaceColor(biome);
                 aux[i] = LodColors.floorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
             } else {
@@ -490,8 +502,7 @@ public final class LodManager {
                     // Real tree crowns look a little less saturated from afar (trunks, shadows, holes).
                     colors[i] = LodColors.desaturate(colors[i], 0.12f);
                 }
-                boolean snowyGrass = Block.snow != null && id == Block.snow.blockID && Block.blocksList[s.sideBlock[i]] instanceof BlockGrass;
-                aux[i] = snowyGrass ? LodColors.snowySideColor() : LodColors.sideColor(s.sideBlock[i], s.sideMeta[i] & 15, biome);
+                aux[i] = LodColors.wallColor(top[i] & 0xFFFF, side[i] & 0xFFFF, biome);
                 if (LodSampler.isTree(s.sideBlock[i]))
                     aux[i] = LodColors.desaturate(aux[i], 0.12f);
             }
@@ -641,8 +652,10 @@ public final class LodManager {
         long now = System.currentTimeMillis();
 
         boolean moved = Double.isNaN(lastSelectX) || Math.abs(camX - lastSelectX) > 24 || Math.abs(camZ - lastSelectZ) > 24;
-        if (!selRunning && (moved || now - lastSelectMs > SELECT_INTERVAL_MS))
+        if (!selRunning && (moved || reselect || now - lastSelectMs > SELECT_INTERVAL_MS)) {
+            reselect = false;
             startSelect(now);
+        }
 
         if (now - lastEvictMs > 2000) {
             long p0 = LodProf.start();

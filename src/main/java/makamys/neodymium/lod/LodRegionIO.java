@@ -12,7 +12,7 @@ import static makamys.neodymium.lod.LodMath.*;
 
 public final class LodRegionIO {
     private static final int MAGIC = 0x4E444C44; // "NDLD"
-    private static final int VERSION = 13; // bump when sampling/colors change, so old caches are rebuilt
+    private static final int VERSION = 15; // bump when sampling/colors change, so old caches are rebuilt
 
     public static final class TileData {
         public final int level, tx, tz;
@@ -20,12 +20,17 @@ public final class LodRegionIO {
         public final int[] color, aux;
         public final short[] topState, sideState, ground;
         public final int[] groundColor;
+        public final short[] groundState, groundSideState;
+        public final byte[] slab;
         public final byte[] flags;
 
         public TileData(int level, int tx, int tz, short[] height, int[] color, int[] aux, short[] topState, short[] sideState,
-                        short[] ground, int[] groundColor, byte[] flags) {
+                        short[] ground, int[] groundColor, short[] groundState, short[] groundSideState, byte[] slab, byte[] flags) {
             this.ground = ground;
             this.groundColor = groundColor;
+            this.groundState = groundState;
+            this.groundSideState = groundSideState;
+            this.slab = slab;
             this.level = level;
             this.tx = tx;
             this.tz = tz;
@@ -39,7 +44,8 @@ public final class LodRegionIO {
 
         public static TileData copyOf(LodTile t) {
             return new TileData(t.level, t.tx, t.tz, t.height.clone(), t.color.clone(), t.aux.clone(),
-                    t.topState.clone(), t.sideState.clone(), t.ground.clone(), t.groundColor.clone(), t.flags.clone());
+                    t.topState.clone(), t.sideState.clone(), t.ground.clone(), t.groundColor.clone(),
+                    t.groundState.clone(), t.groundSideState.clone(), t.slab.clone(), t.flags.clone());
         }
     }
 
@@ -82,7 +88,14 @@ public final class LodRegionIO {
                     gr[i] = in.readShort();
                 for (int i = 0; i < CELL_COUNT; i++)
                     gc[i] = in.readInt();
-                out.add(new TileData(level, (rx << REGION_SHIFT) + lx, (rz << REGION_SHIFT) + lz, h, c, a, ts, ss, gr, gc, fl));
+                short[] gs = new short[CELL_COUNT], gss = new short[CELL_COUNT];
+                byte[] sl = new byte[CELL_COUNT];
+                for (int i = 0; i < CELL_COUNT; i++)
+                    gs[i] = in.readShort();
+                for (int i = 0; i < CELL_COUNT; i++)
+                    gss[i] = in.readShort();
+                in.readFully(sl);
+                out.add(new TileData(level, (rx << REGION_SHIFT) + lx, (rz << REGION_SHIFT) + lz, h, c, a, ts, ss, gr, gc, gs, gss, sl, fl));
             }
         }
         return out;
@@ -124,6 +137,11 @@ public final class LodRegionIO {
                     out.writeShort(t.ground[i]);
                 for (int i = 0; i < CELL_COUNT; i++)
                     out.writeInt(t.groundColor[i]);
+                for (int i = 0; i < CELL_COUNT; i++)
+                    out.writeShort(t.groundState[i]);
+                for (int i = 0; i < CELL_COUNT; i++)
+                    out.writeShort(t.groundSideState[i]);
+                out.write(t.slab);
             }
         }
         Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

@@ -275,6 +275,7 @@ public class NeoRenderer {
 
         if (lodActive)
             LodManager.beginFrameMask();
+        long frameMillis = System.currentTimeMillis();
         for (var mem: mems) {
             mem.piFirst.clear();
             mem.piCount.clear();
@@ -305,7 +306,7 @@ public class NeoRenderer {
                         int meshes = mesh.writeToIndexBuffer(mem.piFirst, mem.piCount, eyePosXTDiv, eyePosYTDiv, eyePosZTDiv, mem.pass);
                         if (lodActive && meshes > 0)
                             LodManager.markRealChunkDrawn(mesh.chunkX(), mesh.chunkZ(),
-                                    neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).realComplete, mem.pass == 1);
+                                    neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).isSettled(frameMillis), mem.pass == 1);
                         if (shadowPass) {
                             renderedMeshesShadow += meshes;
                         } else {
@@ -789,7 +790,10 @@ public class NeoRenderer {
         neoChunk.isSectionVisible[y] = change == WorldRendererChange.VISIBLE;
         if (change == WorldRendererChange.DELETED) {
             neoChunk.builtSections &= ~(1 << y);
-            neoChunk.updateRealComplete();
+            neoChunk.dirtySections &= ~(1 << y);
+            neoChunk.sectionsChanged();
+            // Only happens when the renderer moves away: the chunk leaves the real area.
+            neoChunk.unsettle();
             removeMesh(neoChunk.chunkMeshes[y]);
             if (neoChunk.chunkMeshes[y] != null) {
                 neoChunk.chunkMeshes[y].destroy();
@@ -798,6 +802,22 @@ public class NeoRenderer {
             }
         }
         neoChunkChanged(neoChunk);
+    }
+
+    /** Which of the chunk's sections (bits) are in the view frustum. */
+    int sectionsInView(int cx, int cz, int sections) {
+        int out = 0;
+        double x0 = cx * 16.0 - eyePosX, z0 = cz * 16.0 - eyePosZ;
+        for (int y = 0; y < 16; y++)
+            if ((sections >> y & 1) != 0 && frustumHelper.testAABB(x0, y * 16.0 - eyePosY, z0, x0 + 16, y * 16.0 + 16 - eyePosY, z0 + 16))
+                out |= 1 << y;
+        return out;
+    }
+
+    public void onWorldRendererDirty(WorldRenderer wr) {
+        int y = Math.floorDiv(wr.posY, 16);
+        if (y >= 0 && y < 16)
+            getNeoChunk(Math.floorDiv(wr.posX, 16), Math.floorDiv(wr.posZ, 16)).dirtySections |= 1 << y;
     }
 
     public void onWorldRendererPost(WorldRenderer wr, boolean sort) {
@@ -810,7 +830,8 @@ public class NeoRenderer {
             neoChunk.isSectionVisible[y] = ((NeodymiumWorldRenderer) wr).nd$isDrawn();
             neoChunk.putChunkMeshes(y, ((NeodymiumWorldRenderer) wr).nd$getChunkMeshes(), sort);
             neoChunk.builtSections |= 1 << y;
-            neoChunk.updateRealComplete();
+            neoChunk.dirtySections &= ~(1 << y);
+            neoChunk.sectionsChanged();
             LodManager.markClientChunkDirty(x, z);
         }
     }

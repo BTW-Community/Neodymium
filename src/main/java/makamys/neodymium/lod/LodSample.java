@@ -18,10 +18,14 @@ public final class LodSample {
     public final byte[] depth = new byte[256];
     public final short[] floorBlock = new short[256];
     public final byte[] floorMeta = new byte[256];
-    /** Under tree crowns: the ground below; otherwise the same as the top. */
+    /** Under tree crowns and floating tops: the ground below; otherwise the same as the top. */
     public final short[] groundHeight = new short[256];
     public final short[] groundBlock = new short[256];
     public final byte[] groundMeta = new byte[256];
+    public final short[] groundSideBlock = new short[256];
+    public final byte[] groundSideMeta = new byte[256];
+    /** Thickness of a floating top (overhang, platform); 0 = tree crown. */
+    public final byte[] slab = new byte[256];
     public final byte[] trunk = new byte[256];
 
     public LodSample(int chunkX, int chunkZ, int source) {

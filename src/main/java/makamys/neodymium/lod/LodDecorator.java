@@ -81,12 +81,12 @@ public final class LodDecorator {
                     if (best > ground) {
                         s.trunk[i] = (byte) (trunk ? 1 : 0);
                         s.groundHeight[i] = (short) ground;
-                        s.groundBlock[i] = (short) id;
-                        s.groundMeta[i] = s.meta[i];
+                        s.groundBlock[i] = s.groundSideBlock[i] = (short) id;
+                        s.groundMeta[i] = s.groundSideMeta[i] = s.meta[i];
                         if (second > ground && second <= ground + 3 && second < best - 4) {
                             s.groundHeight[i] = (short) second;
-                            s.groundBlock[i] = (short) leavesId;
-                            s.groundMeta[i] = (byte) secondLeaf;
+                            s.groundBlock[i] = s.groundSideBlock[i] = (short) leavesId;
+                            s.groundMeta[i] = s.groundSideMeta[i] = (byte) secondLeaf;
                         }
                         s.height[i] = (short) best;
                         s.block[i] = (short) leavesId;
@@ -103,7 +103,8 @@ public final class LodDecorator {
                         if (iceId > 0) {
                             s.block[i] = s.sideBlock[i] = (short) iceId;
                             s.meta[i] = s.sideMeta[i] = 0;
-                            s.depth[i] = 0;
+                            // Only the top water block freezes.
+                            s.depth[i] = (byte) Math.max(0, s.depth[i] - 1);
                         }
                     } else if (snowId > 0 && b != null && b.blockMaterial != Material.lava && id != snowId) {
                         if (s.groundHeight[i] < s.height[i] || s.groundBlock[i] == id) {

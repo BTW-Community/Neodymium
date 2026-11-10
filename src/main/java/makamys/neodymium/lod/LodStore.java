@@ -40,6 +40,8 @@ public final class LodStore {
     private final short[][] pyrS = new short[5][];
     private final short[][] pyrG = new short[5][];
     private final int[][] pyrGC = new int[5][];
+    private final short[][] pyrGS = new short[5][], pyrGSS = new short[5][];
+    private final byte[][] pyrSL = new byte[5][];
     private final byte[][] pyrK = new byte[5][];
 
     public LodStore(Consumer<Region> regionLoader) {
@@ -53,6 +55,9 @@ public final class LodStore {
             pyrS[l] = new short[n * n];
             pyrG[l] = new short[n * n];
             pyrGC[l] = new int[n * n];
+            pyrGS[l] = new short[n * n];
+            pyrGSS[l] = new short[n * n];
+            pyrSL[l] = new byte[n * n];
             pyrK[l] = new byte[n * n];
         }
     }
@@ -96,7 +101,7 @@ public final class LodStore {
                 if ((p.flags[pi] & LodTile.KNOWN) == 0)
                     continue;
                 t.setCell(ci, p.height[pi], p.color[pi], p.aux[pi], p.topState[pi], p.sideState[pi], LodTile.KNOWN);
-                t.setGround(ci, p.ground[pi], p.groundColor[pi]);
+                t.setGround(ci, p, pi);
                 // An exact parent cell counts as a stride-2 fill, a smeared one (stride s) as stride 2s.
                 int ps = p.provStride[pi];
                 t.provStride[ci] = (byte) ((p.flags[pi] & LodTile.CENTER) != 0 ? LodTile.STRIDE_FROM_PARENT
@@ -212,10 +217,11 @@ public final class LodStore {
         int h = pyrH[pl][k], c = pyrC[pl][k], a = pyrA[pl][k];
         if (t.flags[ci] == f && t.height[ci] == h && t.color[ci] == c && t.aux[ci] == a
                 && t.topState[ci] == pyrT[pl][k] && t.sideState[ci] == pyrS[pl][k]
-                && t.ground[ci] == pyrG[pl][k] && t.groundColor[ci] == pyrGC[pl][k])
+                && t.ground[ci] == pyrG[pl][k] && t.groundColor[ci] == pyrGC[pl][k] && t.groundState[ci] == pyrGS[pl][k]
+                && t.groundSideState[ci] == pyrGSS[pl][k] && t.slab[ci] == pyrSL[pl][k])
             return false;
         t.setCell(ci, h, c, a, pyrT[pl][k], pyrS[pl][k], f);
-        t.setGround(ci, pyrG[pl][k], pyrGC[pl][k]);
+        setGround(t, ci, pl, k);
         t.provStride[ci] = 0;
         return true;
     }
@@ -230,9 +236,13 @@ public final class LodStore {
                 return false;
         }
         t.setCell(ci, pyrH[pl][k], pyrC[pl][k], pyrA[pl][k], pyrT[pl][k], pyrS[pl][k], LodTile.KNOWN);
-        t.setGround(ci, pyrG[pl][k], pyrGC[pl][k]);
+        setGround(t, ci, pl, k);
         t.provStride[ci] = (byte) Math.min(126, stride);
         return true;
+    }
+
+    private void setGround(LodTile t, int ci, int pl, int k) {
+        t.setGround(ci, pyrG[pl][k], pyrGC[pl][k], pyrGS[pl][k], pyrGSS[pl][k], pyrSL[pl][k]);
     }
 
     private static boolean isEdge(int ci) {
@@ -322,6 +332,10 @@ public final class LodStore {
         for (int i = 0; i < 256; i++) {
             pyrG[0][i] = ground[i];
             pyrGC[0][i] = groundColor[i] != 0 ? quantize(groundColor[i]) : 0;
+            boolean below = groundColor[i] != 0;
+            pyrGS[0][i] = below ? (short) (s.groundBlock[i] << 4 | s.groundMeta[i] & 15) : 0;
+            pyrGSS[0][i] = below ? (short) (s.groundSideBlock[i] << 4 | s.groundSideMeta[i] & 15) : 0;
+            pyrSL[0][i] = below ? s.slab[i] : 0;
             pyrH[0][i] = s.height[i];
             pyrC[0][i] = quantize(colors[i]);
             pyrA[0][i] = quantize(aux[i]);
@@ -388,6 +402,8 @@ public final class LodStore {
                         pyrS[l][k] = 0;
                         pyrG[l][k] = 0;
                         pyrGC[l][k] = 0;
+                        pyrGS[l][k] = pyrGSS[l][k] = 0;
+                        pyrSL[l][k] = 0;
                     } else {
                         // Upper median: a cell is only raised (e.g. by crowns) if at least half of it is.
                         int sel = upperMedian(hs, cnt);
@@ -399,7 +415,7 @@ public final class LodStore {
                         // Most common child state, so e.g. a conifer's log tip doesn't make a coarse cell wood.
                         pyrT[l][k] = commonState(pyrT[l - 1], ks, cnt, best);
                         pyrS[l][k] = commonState(pyrS[l - 1], ks, cnt, best);
-                        reduceGround(l, i, j, n, pn, h[k]);
+                        reduceGround(l, i, j, n, pn, h[k], best);
                     }
                 }
             }
@@ -409,7 +425,7 @@ public final class LodStore {
     private final int[] scratchH = new int[4], scratchK = new int[4];
     private final int[] scratchG = new int[4], scratchGK = new int[4];
 
-    private void reduceGround(int l, int i, int j, int n, int pn, int height) {
+    private void reduceGround(int l, int i, int j, int n, int pn, int height, int topChild) {
         int cnt = 0;
         for (int dj = 0; dj < 2; dj++) {
             for (int di = 0; di < 2; di++) {
@@ -425,12 +441,21 @@ public final class LodStore {
         if (cnt == 0) {
             pyrG[l][k] = (short) height;
             pyrGC[l][k] = 0;
+            pyrGS[l][k] = pyrGSS[l][k] = 0;
+            pyrSL[l][k] = 0;
             return;
         }
         int sel = upperMedian(scratchG, cnt);
         int g = Math.min(height, scratchG[sel]);
         pyrG[l][k] = (short) g;
-        pyrGC[l][k] = g < height ? pyrGC[l - 1][scratchGK[sel]] : 0;
+        int from = scratchGK[sel];
+        boolean below = g < height;
+        // A child without anything above its ground is plain terrain: its top is the ground (else this cell becomes a pillar).
+        boolean plain = pyrGC[l - 1][from] == 0;
+        pyrGC[l][k] = !below ? 0 : plain ? pyrC[l - 1][from] : pyrGC[l - 1][from];
+        pyrGS[l][k] = !below ? 0 : plain ? pyrT[l - 1][from] : pyrGS[l - 1][from];
+        pyrGSS[l][k] = !below ? 0 : plain ? pyrS[l - 1][from] : pyrGSS[l - 1][from];
+        pyrSL[l][k] = below ? pyrSL[l - 1][topChild] : 0;
     }
 
     private static short commonState(short[] states, int[] ks, int n, int preferred) {
@@ -499,7 +524,7 @@ public final class LodStore {
                 boolean take = (mf & LodTile.KNOWN) == 0 || ((df & LodTile.CENTER) != 0 && (mf & LodTile.CENTER) == 0);
                 if (take) {
                     t.setCell(i, d.height[i], d.color[i], d.aux[i], d.topState[i], d.sideState[i], df);
-                    t.setGround(i, d.ground[i], d.groundColor[i]);
+                    t.setGround(i, d.ground[i], d.groundColor[i], d.groundState[i], d.groundSideState[i], d.slab[i]);
                     t.provStride[i] = 0;
                     changed = true;
                 }

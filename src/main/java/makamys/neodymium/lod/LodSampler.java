@@ -3,6 +3,7 @@ package makamys.neodymium.lod;
 import net.minecraft.src.Block;
 import net.minecraft.src.BlockLog;
 import net.minecraft.src.Chunk;
+import net.minecraft.src.EnumSkyBlock;
 import net.minecraft.src.Material;
 import net.minecraft.src.NBTTagCompound;
 import net.minecraft.src.NBTTagList;
@@ -14,6 +15,9 @@ public final class LodSampler {
         int id(int y);
 
         int meta(int y);
+
+        /** Sky light, -1 = unknown */
+        int sky(int y);
     }
 
     static boolean isSurface(int id) {
@@ -56,30 +60,87 @@ public final class LodSampler {
         return b != null && b.blockMaterial == Material.water;
     }
 
+    static boolean isIce(int id) {
+        return Block.ice != null && id == Block.ice.blockID;
+    }
+
+    private static boolean isSnow(int id) {
+        return Block.snow != null && id == Block.snow.blockID;
+    }
+
+    private static boolean isLiquid(int id) {
+        Block b = id > 0 && id < Block.blocksList.length ? Block.blocksList[id] : null;
+        return b != null && b.blockMaterial != null && b.blockMaterial.isLiquid();
+    }
+
+    /** BTW lets snow settle on top of grass tufts and flowers: from afar that is snowy ground. */
+    private static int skipTuft(Column col, int id, int y) {
+        if (isSnow(id) && y > 1) {
+            int below = col.id(y - 1);
+            if (below > 0 && !isSurface(below) && !isTree(below))
+                return y - 1;
+        }
+        return y;
+    }
+
+    /** A snow layer is (meta + 1) / 8 high: more than half a block counts as a full block. */
+    private static int surfaceHeight(int id, int meta, int y) {
+        return isSnow(id) ? y + ((meta & 7) >= 4 ? 1 : 0) : y + 1;
+    }
+
+    private static void setGround(LodSample s, int i, Column col, int y) {
+        int id = col.id(y), meta = col.meta(y);
+        y = skipTuft(col, id, y);
+        s.groundHeight[i] = (short) surfaceHeight(id, meta, y);
+        s.groundBlock[i] = (short) id;
+        s.groundMeta[i] = (byte) meta;
+        int sy = isSnow(id) && y > 0 && col.id(y - 1) > 0 ? y - 1 : y;
+        s.groundSideBlock[i] = (short) col.id(sy);
+        s.groundSideMeta[i] = (byte) col.meta(sy);
+    }
+
+    /** Water column from fy down: depth and the block under it. */
+    private static void scanWater(LodSample s, int i, Column col, int fy) {
+        int d = 0;
+        while (fy >= 0 && isWater(col.id(fy))) {
+            fy--;
+            d++;
+        }
+        s.depth[i] = (byte) Math.min(127, d);
+        if (fy >= 0) {
+            s.floorBlock[i] = (short) col.id(fy);
+            s.floorMeta[i] = (byte) col.meta(fy);
+        }
+    }
+
     static void scan(LodSample s, int i, Column col, int top) {
         for (int y = top; y >= 0; y--) {
             int id = col.id(y);
             if (!isSurface(id))
                 continue;
             int meta = col.meta(y);
-            boolean snowLayer = Block.snow != null && id == Block.snow.blockID;
-            if (snowLayer && y > 1) {
-                // BTW lets snow settle on top of grass tufts and flowers: from afar that is snowy ground.
-                int below = col.id(y - 1);
-                if (below > 0 && !isSurface(below) && !isTree(below))
-                    y--;
-            }
-            // A snow layer is (meta + 1) / 8 high: more than half a block counts as a full block.
-            int surface = snowLayer ? y + ((meta & 7) >= 4 ? 1 : 0) : y + 1;
-            s.height[i] = (short) surface;
+            boolean snowLayer = isSnow(id);
+            y = skipTuft(col, id, y);
+            s.height[i] = (short) surfaceHeight(id, meta, y);
             s.block[i] = (short) id;
             s.meta[i] = (byte) meta;
             s.sideBlock[i] = (short) id;
             s.sideMeta[i] = s.meta[i];
+            if (snowLayer && y > 0 && col.id(y - 1) > 0) {
+                s.sideBlock[i] = (short) col.id(y - 1);
+                s.sideMeta[i] = (byte) col.meta(y - 1);
+            } else if (isWater(id)) {
+                scanWater(s, i, col, y);
+            } else if (isIce(id)) {
+                // Real ice is translucent: the water under it shows through.
+                scanWater(s, i, col, y - 1);
+            }
             s.groundHeight[i] = s.height[i];
             s.groundBlock[i] = s.block[i];
             s.groundMeta[i] = s.meta[i];
-            int crown = isTree(id) ? y : (Block.snow != null && id == Block.snow.blockID && y > 0 && isTree(col.id(y - 1)) ? y - 1 : -1);
+            s.groundSideBlock[i] = s.sideBlock[i];
+            s.groundSideMeta[i] = s.sideMeta[i];
+            int crown = isTree(id) ? y : (snowLayer && y > 0 && isTree(col.id(y - 1)) ? y - 1 : -1);
             if (crown >= 0) {
                 // Ground under the top crown: the next surface (often a lower crown or bush); logs don't count.
                 int gy = crown;
@@ -89,9 +150,7 @@ public final class LodSampler {
                     int gid = col.id(gy);
                     if (gid <= 0 || isLog(gid) || !isSurface(gid))
                         continue;
-                    s.groundHeight[i] = (short) (gy + 1);
-                    s.groundBlock[i] = (short) gid;
-                    s.groundMeta[i] = (byte) col.meta(gy);
+                    setGround(s, i, col, gy);
                     break;
                 }
                 // A trunk is a log standing on the soil; logs only higher up are branches.
@@ -101,32 +160,23 @@ public final class LodSampler {
                         continue;
                     if (isLog(col.id(sy + 1)))
                         s.trunk[i] = 1;
-                    if (gy - sy > 3) {
-                        // A high lower crown would become a pillar of leaves: show the soil instead.
-                        s.groundHeight[i] = (short) (sy + 1);
-                        s.groundBlock[i] = (short) sid;
-                        s.groundMeta[i] = (byte) col.meta(sy);
-                    }
+                    // A high lower crown would become a pillar of leaves: show the soil instead.
+                    if (gy - sy > 3)
+                        setGround(s, i, col, sy);
                     break;
                 }
-            }
-            if (Block.snow != null && id == Block.snow.blockID && y > 0) {
-                int under = col.id(y - 1);
-                if (under > 0) {
-                    s.sideBlock[i] = (short) under;
-                    s.sideMeta[i] = (byte) col.meta(y - 1);
-                }
-            } else if (isWater(id)) {
-                int d = 1;
-                int fy = y - 1;
-                while (fy >= 0 && isWater(col.id(fy))) {
-                    fy--;
-                    d++;
-                }
-                s.depth[i] = (byte) Math.min(127, d);
-                if (fy >= 0) {
-                    s.floorBlock[i] = (short) col.id(fy);
-                    s.floorMeta[i] = (byte) col.meta(fy);
+            } else if (!isLiquid(id) && !isIce(id)) {
+                // A top over a sky-lit gap (overhang, bridge, floating island) floats above the ground instead of being a
+                // pillar. Caves are dark.
+                int b = snowLayer ? y - 1 : y, t = b;
+                while (t >= 0 && isSurface(col.id(t)))
+                    t--;
+                int gy = t, light = 0;
+                while (gy >= 0 && !isSurface(col.id(gy)))
+                    light = Math.max(light, col.sky(gy--));
+                if (gy >= 0 && b > t && t - gy >= 3 && light > 0 && !isLiquid(col.id(gy))) {
+                    setGround(s, i, col, gy);
+                    s.slab[i] = (byte) Math.min(127, s.height[i] - (t + 1));
                 }
             }
             return;
@@ -145,6 +195,7 @@ public final class LodSampler {
                 scan(s, i, new Column() {
                     public int id(int y) { return chunk.getBlockID(fx, y, fz); }
                     public int meta(int y) { return chunk.getBlockMetadata(fx, y, fz); }
+                    public int sky(int y) { return chunk.getSavedLightValue(EnumSkyBlock.Sky, fx, y, fz); }
                 }, top);
                 s.biome[i] = biomes != null && biomes.length == 256 ? biomes[i] : 0;
             }
@@ -163,6 +214,7 @@ public final class LodSampler {
                 scan(s, i, new Column() {
                     public int id(int y) { return blocks[base | y]; }
                     public int meta(int y) { return metas != null ? metas[base | y] : 0; }
+                    public int sky(int y) { return -1; }
                 }, height - 1);
                 s.biome[i] = biomeIds[i];
             }
@@ -175,6 +227,7 @@ public final class LodSampler {
         byte[][] blocks = new byte[16][];
         byte[][] add = new byte[16][];
         byte[][] data = new byte[16][];
+        byte[][] sky = new byte[16][];
         int maxSection = -1;
         for (int k = 0; k < sections.tagCount(); k++) {
             NBTTagCompound sec = (NBTTagCompound) sections.tagAt(k);
@@ -185,6 +238,8 @@ public final class LodSampler {
             if (sec.hasKey("Add"))
                 add[y] = sec.getByteArray("Add");
             data[y] = sec.getByteArray("Data");
+            if (sec.hasKey("SkyLight"))
+                sky[y] = sec.getByteArray("SkyLight");
             if (blocks[y] != null && blocks[y].length == 4096)
                 maxSection = Math.max(maxSection, y);
         }
@@ -210,6 +265,12 @@ public final class LodSampler {
                     public int meta(int y) {
                         byte[] d = data[y >> 4];
                         return d != null ? nibble(d, (y & 15) << 8 | col) : 0;
+                    }
+
+                    // Sections that are all air aren't saved: open sky.
+                    public int sky(int y) {
+                        byte[] l = sky[y >> 4];
+                        return blocks[y >> 4] == null ? 15 : l != null && l.length == 2048 ? nibble(l, (y & 15) << 8 | col) : -1;
                     }
                 }, maxSection * 16 + 15);
                 s.biome[i] = biomes != null && biomes.length == 256 ? biomes[i] : 0;
