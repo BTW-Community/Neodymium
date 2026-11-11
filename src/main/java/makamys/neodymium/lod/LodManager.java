@@ -74,8 +74,8 @@ public final class LodManager {
     private float realFar = Float.MAX_VALUE;
     private double lastSelectX = Double.NaN, lastSelectZ;
     private long lastSelectMs, lastEvictMs, lastSaveMs, lastRequestExpiryMs;
-    /** Resumable position of requestData: pass and index; done when pass > 4. */
-    private int reqPass = 5, reqIndex;
+    /** Resumable position of requestData: pass, index and cell of that tile's grid; done when pass > 4. */
+    private int reqPass = 5, reqIndex, reqCell;
     private final ArrayDeque<LodStore.Region> saveQueue = new ArrayDeque<>();
     private int anchorX, anchorZ;
     private boolean frameDrawn;
@@ -347,7 +347,7 @@ public final class LodManager {
         }
     }
 
-    /** Mask values: 255 settled, 128 not yet but its water is drawn (LOD water defers to it), 1 not yet settled. */
+    /** Mask values: 255 settled, 128 not yet but its water and ice are drawn (the LOD's defer to them), 1 not yet settled. */
     public static void markRealChunkDrawn(int cx, int cz, boolean complete, boolean translucent) {
         LodManager m = instance;
         if (m == null)
@@ -492,7 +492,7 @@ public final class LodManager {
                     ? LodColors.topColor(s.groundBlock[i], s.groundMeta[i] & 15, biome) : 0;
             if (LodSampler.isIce(id)) {
                 colors[i] = LodColors.iceColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
-                aux[i] = LodColors.underIceColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
+                aux[i] = LodColors.iceFloorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
             } else if (s.depth[i] > 0) {
                 colors[i] = LodColors.waterSurfaceColor(biome);
                 aux[i] = LodColors.floorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
@@ -707,7 +707,7 @@ public final class LodManager {
         }
         if (reqPass <= 4) {
             p0 = LodProf.start();
-            requestData(now, slice(end, budget, 0.1));
+            requestData(now, slice(end, budget, 0.1), end);
             LodProf.end(LodProf.REQUEST, p0);
         }
         p0 = LodProf.start();
@@ -801,9 +801,14 @@ public final class LodManager {
     private final int[] stLevel = new int[STACK], stTx = new int[STACK], stTz = new int[STACK], stChild = new int[STACK],
             stMark = new int[STACK];
     private final boolean[] stAll = new boolean[STACK], stAnc = new boolean[STACK], stSelfReady = new boolean[STACK];
+    /** Per node: none of its children is split further. */
+    private final boolean[] stKidsLeaves = new boolean[STACK];
     private final LodTile[] stTile = new LodTile[STACK];
+    /** Per node: its distance, and the nearest place in it where nothing can be drawn (infinity = none). */
+    private final double[] stDist = new double[STACK], stHole = new double[STACK];
     private int sp;
-    private boolean childResult;
+    private boolean childResult, childLeaf;
+    private double childHole, leafHole;
 
     private void startSelect(long now) {
         updateAnchor();
@@ -860,9 +865,13 @@ public final class LodManager {
         sp++;
     }
 
-    private void pop(boolean result) {
+    private void pop(boolean result, double hole, boolean leaf) {
         stTile[--sp] = null;
         childResult = result;
+        childHole = hole;
+        childLeaf = leaf;
+        if (sp == 0)
+            buildHoleDist = Math.min(buildHoleDist, hole);
     }
 
     private void stepNode() {
@@ -872,11 +881,11 @@ public final class LodManager {
             int size = tileSizeBlocks(level);
             double d = distToSquare(selX, selZ, (double) tx * size, (double) tz * size, size);
             if (d > selMaxDist) {
-                pop(true);
+                pop(true, Double.POSITIVE_INFINITY, true);
                 return;
             }
             if (level == 0 || d >= (double) Config.lodQuality * (1 << level)) {
-                pop(leaf(level, tx, tz, d, stAnc[f]));
+                pop(leaf(level, tx, tz, d, stAnc[f]), leafHole, true);
                 return;
             }
             LodTile t = store.tiles.get(tileKey(level, tx, tz));
@@ -886,25 +895,41 @@ public final class LodManager {
             stSelfReady[f] = ready(t);
             stMark[f] = buildDraw.size();
             stAll[f] = true;
+            stKidsLeaves[f] = true;
+            stDist[f] = d;
+            stHole[f] = Double.POSITIVE_INFINITY;
             stChild[f] = 0;
             push(level - 1, tx * 2, tz * 2, stAnc[f] || stSelfReady[f]);
             return;
         }
         stAll[f] &= childResult;
+        stKidsLeaves[f] &= childLeaf;
+        stHole[f] = Math.min(stHole[f], childHole);
         int k = ++stChild[f];
         if (k < 4) {
             push(level - 1, tx * 2 + (k >> 1), tz * 2 + (k & 1), stAnc[f] || stSelfReady[f]);
             return;
         }
         boolean result = stAll[f];
-        if (!result && stSelfReady[f]) {
+        double hole = stHole[f];
+        LodTile t = stTile[f];
+        // The tile was just split and a finer tile has no mesh yet: its mesh stays instead of a hole, also when its
+        // data is still coarse. Not for tiles further up: those would be far too coarse.
+        boolean standIn = !result && (stSelfReady[f]
+                || stKidsLeaves[f] && hole != Double.POSITIVE_INFINITY && !stAnc[f] && usable(t));
+        if (standIn) {
             while (buildDraw.size() > stMark[f])
                 buildDraw.remove(buildDraw.size() - 1);
-            touch(stTile[f], selNow);
-            add(stTile[f]);
-            result = true;
+            touch(t, selNow);
+            add(t);
+            result = stSelfReady[f];
+            hole = result || t.known >= CELL_COUNT / 2 ? Double.POSITIVE_INFINITY : stDist[f];
         }
-        pop(result);
+        pop(result, hole, false);
+    }
+
+    private static boolean usable(LodTile t) {
+        return t != null && (t.covered || t.hasMesh() && t.meshedVersion >= 0);
     }
 
     private boolean leaf(int level, int tx, int tz, double d, boolean ancestorReady) {
@@ -922,35 +947,37 @@ public final class LodManager {
         buildDist[n] = (float) d;
         buildLeaves.add(t);
         buildLeavesPerLevel[level]++;
+        leafHole = Double.POSITIVE_INFINITY;
 
         if (ready(t)) {
             add(t);
             return true;
         }
+        // The finer tiles stand in: all ready, or (when this one has no mesh at all) with whatever mesh they have.
+        boolean own = t.hasMesh() && t.meshedVersion >= 0;
         if (level > 0) {
-            boolean all = true;
-            for (int k = 0; k < 4 && all; k++) {
+            boolean allReady = true, allUsable = true;
+            for (int k = 0; k < 4; k++) {
                 kidsTmp[k] = store.tiles.get(tileKey(level - 1, tx * 2 + (k & 1), tz * 2 + (k >> 1)));
-                all = ready(kidsTmp[k]);
+                allReady &= ready(kidsTmp[k]);
+                allUsable &= usable(kidsTmp[k]);
             }
-            if (all) {
+            boolean kids = allReady || allUsable && !own && !ancestorReady;
+            if (kids) {
                 for (LodTile c : kidsTmp) {
                     touch(c, now);
                     add(c);
                 }
             }
             Arrays.fill(kidsTmp, null);
-            if (all)
-                return true;
+            if (kids)
+                return allReady;
         }
         if (!ancestorReady) {
-            if (t.hasMesh() && t.meshedVersion >= 0) {
+            if (own)
                 add(t);
-                if (t.known < CELL_COUNT / 2)
-                    buildHoleDist = Math.min(buildHoleDist, d);
-            } else {
-                buildHoleDist = Math.min(buildHoleDist, d);
-            }
+            if (!own || t.known < CELL_COUNT / 2)
+                leafHole = d;
         }
         return false;
     }
@@ -980,6 +1007,7 @@ public final class LodManager {
         selRunning = false;
         reqPass = 0;
         reqIndex = 0;
+        reqCell = 0;
         meshCursor = 0;
     }
 
@@ -1087,7 +1115,7 @@ public final class LodManager {
     }
 
     /** Requests coarse grids first (one sample per tile, then 2x2, 4x4, ...), nearer tiles first in each pass. */
-    private void requestData(long now, long deadline) {
+    private void requestData(long now, long deadline, long frameEnd) {
         if (now - lastRequestExpiryMs > 1000) {
             requested.values().removeIf(v -> v >= 0 ? now - v > 60_000 : now > -v);
             lastRequestExpiryMs = now;
@@ -1096,9 +1124,9 @@ public final class LodManager {
         int[] budget = {MAX_IO_OUTSTANDING - ioOutstanding.get(), 64};
         boolean genFull = LodGenerator.queued.get() >= MAX_GEN_OUTSTANDING;
         double clientRadius = Math.max(256.0, Math.min(realFar, 4096f)) + 64.0;
-        for (; reqPass <= 4; reqPass++, reqIndex = 0) {
+        for (; reqPass <= 4; reqPass++, reqIndex = 0, reqCell = 0) {
             int pass = reqPass;
-            for (; reqIndex < leaves.size(); reqIndex++) {
+            for (; reqIndex < leaves.size(); reqIndex++, reqCell = 0) {
                 LodTile t = leaves.get(reqIndex);
                 boolean ioFull = budget[0] <= 0 || genFull;
                 if (ioFull && budget[1] <= 0)
@@ -1116,28 +1144,33 @@ public final class LodManager {
                 int grid = level <= 4 ? 1 << level : CELLS;
                 if (pass > Integer.numberOfTrailingZeros(grid))
                     continue;
-                int stride = grid >> pass;
+                int stride = grid >> pass, perSide = 1 << pass;
                 double dist = t.selDist;
-                for (int b = 0; b < grid; b += stride) {
-                    for (int a = 0; a < grid; a += stride) {
-                        if (pass > 0 && a % (stride * 2) == 0 && b % (stride * 2) == 0)
+                for (int cell = reqCell; cell < perSide * perSide; cell++) {
+                    int a = (cell & perSide - 1) * stride, b = (cell >> pass) * stride;
+                    if (pass > 0 && a % (stride * 2) == 0 && b % (stride * 2) == 0)
+                        continue;
+                    int cx, cz;
+                    if (level <= 4) {
+                        int n = 16 >> level;
+                        if (!cellsInexact(t, a * n, b * n, n))
                             continue;
-                        int cx, cz;
-                        if (level <= 4) {
-                            int n = 16 >> level;
-                            if (!cellsInexact(t, a * n, b * n, n))
-                                continue;
-                            cx = (t.tx << level) + a;
-                            cz = (t.tz << level) + b;
-                        } else {
-                            if ((t.flags[b * CELLS + a] & LodTile.CENTER) != 0)
-                                continue;
-                            int sub = level - 4;
-                            int half = 1 << (sub - 1);
-                            cx = (((t.tx << 4) + a) << sub) + half;
-                            cz = (((t.tz << 4) + b) << sub) + half;
-                        }
-                        request(cx, cz, pass * 1_000_000L + (long) dist, budget, genFull);
+                        cx = (t.tx << level) + a;
+                        cz = (t.tz << level) + b;
+                    } else {
+                        if ((t.flags[b * CELLS + a] & LodTile.CENTER) != 0)
+                            continue;
+                        int sub = level - 4;
+                        int half = 1 << (sub - 1);
+                        cx = (((t.tx << 4) + a) << sub) + half;
+                        cz = (((t.tz << 4) + b) << sub) + half;
+                    }
+                    int clientLeft = budget[1];
+                    request(cx, cz, pass * 1_000_000L + (long) dist, budget, genFull);
+                    // Sampling client chunks takes a while: past the frame's budget, the next frame goes on from here.
+                    if (budget[1] != clientLeft && System.nanoTime() > frameEnd) {
+                        reqCell = cell + 1;
+                        return;
                     }
                 }
             }

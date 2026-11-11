@@ -20,6 +20,7 @@ flat out vec4 Aux;
 flat out uint Info;
 out float FogFactor;
 out vec3 APos;
+out vec3 Rel;
 out float ViewDepth;
 
 void main()
@@ -29,13 +30,16 @@ void main()
     gl_Position = proj * view;
     ViewDepth = -view.z;
     // Unlit colors, lit by sky light level like real terrain. Water: surface + sea floor lit at its depth.
+    // Ice: the light level is its floor's too, the ice itself is lit by the sky.
     int light = int((aInfo >> 20) & 15u);
     vec3 floorLit = aAux.rgb * skyLight[light];
     Aux = vec4(floorLit, 1.0);
     bool water = (aInfo & (1u << 18)) != 0u;
-    Color = vec4(water ? aColor.rgb * skyLight[15] + waterTransmission * floorLit : aColor.rgb * skyLight[light], 1.0);
+    bool ice = (aInfo & (1u << 24)) != 0u;
+    Color = vec4(water ? aColor.rgb * skyLight[15] + waterTransmission * floorLit : aColor.rgb * skyLight[ice ? 15 : light], 1.0);
     Info = aInfo;
     APos = aPos;
+    Rel = rel;
 
     float fogFactor = 1.0;
     if (fogEnabled != 0 && fogStartEnd.y > 0.0) {

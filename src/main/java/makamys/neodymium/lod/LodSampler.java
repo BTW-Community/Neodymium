@@ -4,9 +4,13 @@ import net.minecraft.src.Block;
 import net.minecraft.src.BlockLog;
 import net.minecraft.src.Chunk;
 import net.minecraft.src.EnumSkyBlock;
+import net.minecraft.src.ExtendedBlockStorage;
 import net.minecraft.src.Material;
 import net.minecraft.src.NBTTagCompound;
 import net.minecraft.src.NBTTagList;
+import net.minecraft.src.NibbleArray;
+
+import java.util.Arrays;
 
 public final class LodSampler {
     private LodSampler() {}
@@ -113,7 +117,8 @@ public final class LodSampler {
         }
     }
 
-    static void scan(LodSample s, int i, Column col, int top) {
+    /** darkBelow: no column has sky light below this height, so a gap down there can't be a sky-lit one. */
+    static void scan(LodSample s, int i, Column col, int top, int darkBelow) {
         for (int y = top; y >= 0; y--) {
             int id = col.id(y);
             if (!isSurface(id))
@@ -169,24 +174,33 @@ public final class LodSampler {
                 // A top over a sky-lit gap (overhang, bridge, floating island) floats above the ground instead of being a
                 // pillar. Caves are dark.
                 int b = snowLayer ? y - 1 : y, t = b;
-                while (t >= 0 && isSurface(col.id(t)))
+                while (t >= darkBelow && isSurface(col.id(t)))
                     t--;
-                int gy = t, light = 0;
-                while (gy >= 0 && !isSurface(col.id(gy)))
-                    light = Math.max(light, col.sky(gy--));
-                if (gy >= 0 && b > t && t - gy >= 3 && light > 0 && !isLiquid(col.id(gy))) {
-                    setGround(s, i, col, gy);
-                    s.slab[i] = (byte) Math.min(127, s.height[i] - (t + 1));
+                if (t >= darkBelow) {
+                    int gy = t, light = 0;
+                    while (gy >= 0 && !isSurface(col.id(gy)))
+                        light = Math.max(light, col.sky(gy--));
+                    if (gy >= 0 && b > t && t - gy >= 3 && light > 0 && !isLiquid(col.id(gy))) {
+                        setGround(s, i, col, gy);
+                        s.slab[i] = (byte) Math.min(127, s.height[i] - (t + 1));
+                    }
                 }
             }
             return;
         }
     }
 
+    private static final byte[] NO_LIGHT = new byte[2048];
+
     /** Must be called on the thread that owns the chunk. */
     public static LodSample sample(Chunk chunk, int source) {
         LodSample s = new LodSample(chunk.xPosition, chunk.zPosition, source);
         int top = chunk.getTopFilledSegment() + 15;
+        ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
+        int dark = 0;
+        while (dark < sections.length && sections[dark] != null && noLight(sections[dark].getSkylightArray()))
+            dark++;
+        int darkBelow = dark << 4;
         byte[] biomes = chunk.getBiomeArray();
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
@@ -196,11 +210,15 @@ public final class LodSampler {
                     public int id(int y) { return chunk.getBlockID(fx, y, fz); }
                     public int meta(int y) { return chunk.getBlockMetadata(fx, y, fz); }
                     public int sky(int y) { return chunk.getSavedLightValue(EnumSkyBlock.Sky, fx, y, fz); }
-                }, top);
+                }, top, darkBelow);
                 s.biome[i] = biomes != null && biomes.length == 256 ? biomes[i] : 0;
             }
         }
         return s;
+    }
+
+    private static boolean noLight(NibbleArray light) {
+        return light == null || Arrays.equals(light.data, NO_LIGHT);
     }
 
     /** Raw generator layout: x << 11 | z << 7 | y, 128 high. */
@@ -215,7 +233,7 @@ public final class LodSampler {
                     public int id(int y) { return blocks[base | y]; }
                     public int meta(int y) { return metas != null ? metas[base | y] : 0; }
                     public int sky(int y) { return -1; }
-                }, height - 1);
+                }, height - 1, Integer.MAX_VALUE);
                 s.biome[i] = biomeIds[i];
             }
         }
@@ -244,6 +262,11 @@ public final class LodSampler {
                 maxSection = Math.max(maxSection, y);
         }
         byte[] biomes = level.hasKey("Biomes") ? level.getByteArray("Biomes") : null;
+        int dark = 0;
+        while (dark < 16 && blocks[dark] != null
+                && (sky[dark] == null || sky[dark].length != 2048 || Arrays.equals(sky[dark], NO_LIGHT)))
+            dark++;
+        int darkBelow = dark << 4;
 
         LodSample s = new LodSample(cx, cz, source);
         for (int z = 0; z < 16; z++) {
@@ -272,7 +295,7 @@ public final class LodSampler {
                         byte[] l = sky[y >> 4];
                         return blocks[y >> 4] == null ? 15 : l != null && l.length == 2048 ? nibble(l, (y & 15) << 8 | col) : -1;
                     }
-                }, maxSection * 16 + 15);
+                }, maxSection * 16 + 15, darkBelow);
                 s.biome[i] = biomes != null && biomes.length == 256 ? biomes[i] : 0;
             }
         }

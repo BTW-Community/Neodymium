@@ -58,6 +58,8 @@ public class AutoTest {
     private static final int VIEW_Y = Integer.getInteger("neodymium.autotest.viewY", 120);
     private static final String TIME = System.getProperty("neodymium.autotest.time");
     private static final float PITCH = Float.parseFloat(System.getProperty("neodymium.autotest.pitch", "12"));
+    /** View and flight direction; -90 = east. */
+    private static final float YAW = Float.parseFloat(System.getProperty("neodymium.autotest.yaw", "-90"));
     private static final int SAMPLE_TICKS = 100;
     private static final int SHOT_EVERY = Integer.getInteger("neodymium.autotest.shotEvery", 0);
     private static final float MOVE_SPEED = Float.parseFloat(System.getProperty("neodymium.autotest.moveSpeed", "0"));
@@ -196,7 +198,8 @@ public class AutoTest {
                     double y = mc.thePlayer.posY;
                     if (WIGGLE)
                         y = 150 + 70 * Math.sin(stateTicks / 20.0 * 2 * Math.PI / 12.0);
-                    mc.thePlayer.setPosition(mc.thePlayer.posX + MOVE_SPEED / 20.0, y, mc.thePlayer.posZ);
+                    double step = MOVE_SPEED / 20.0, heading = Math.toRadians(YAW);
+                    mc.thePlayer.setPosition(mc.thePlayer.posX - Math.sin(heading) * step, y, mc.thePlayer.posZ + Math.cos(heading) * step);
                 }
                 if (stateTicks >= DWELL[location]) {
                     sample(mc, "loc" + location + "-end");
@@ -323,7 +326,7 @@ public class AutoTest {
                 mc.thePlayer.rotationPitch = (float) (10 + 60 * Math.sin(s * 2 * Math.PI / 3.0));
                 return;
             }
-            mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYawHead = -90f;
+            mc.thePlayer.rotationYaw = mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYawHead = YAW;
             mc.thePlayer.rotationPitch = mc.thePlayer.prevRotationPitch = PITCH;
         }
     }

@@ -14,7 +14,7 @@ public final class LodTile {
     public final long key;
     public final short[] height = new short[CELL_COUNT];
     public final int[] color = new int[CELL_COUNT];
-    /** Side color; water: the lit sea floor. */
+    /** Side color; water and ice: the lit floor under them. */
     public final int[] aux = new int[CELL_COUNT];
     /** id << 4 | meta */
     public final short[] topState = new short[CELL_COUNT];
@@ -29,7 +29,7 @@ public final class LodTile {
     public final byte[] provStride = new byte[CELL_COUNT];
     public int known;
     public int exact;
-    /** Tiles with water are drawn even under real chunks (sea floor). */
+    /** Water and ice cells: tiles with them are drawn even under real chunks (the floor seen through them). */
     public int waterCells;
 
     public int dataVersion;
@@ -97,9 +97,13 @@ public final class LodTile {
         setGround(i, from.ground[fi], from.groundColor[fi], from.groundState[fi], from.groundSideState[fi], from.slab[fi]);
     }
 
+    private static boolean seeThrough(int state) {
+        return LodColors.isWaterState(state) || LodColors.isIceState(state);
+    }
+
     void setCell(int i, int h, int c, int a, int ts, int ss, byte f) {
-        boolean wasWater = (flags[i] & KNOWN) != 0 && LodColors.isWaterState(topState[i] & 0xFFFF);
-        boolean isWater = LodColors.isWaterState(ts & 0xFFFF);
+        boolean wasWater = (flags[i] & KNOWN) != 0 && seeThrough(topState[i] & 0xFFFF);
+        boolean isWater = seeThrough(ts & 0xFFFF);
         waterCells += (isWater ? 1 : 0) - (wasWater ? 1 : 0);
         aux[i] = a;
         topState[i] = (short) ts;

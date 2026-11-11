@@ -12,7 +12,7 @@ import static makamys.neodymium.lod.LodMath.*;
 
 public final class LodRegionIO {
     private static final int MAGIC = 0x4E444C44; // "NDLD"
-    private static final int VERSION = 15; // bump when sampling/colors change, so old caches are rebuilt
+    private static final int VERSION = 16; // bump when sampling/colors change, so old caches are rebuilt
 
     public static final class TileData {
         public final int level, tx, tz;

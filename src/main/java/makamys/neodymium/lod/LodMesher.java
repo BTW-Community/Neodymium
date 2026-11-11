@@ -8,7 +8,8 @@ import static makamys.neodymium.lod.LodMath.CELLS;
 import static makamys.neodymium.lod.LodMath.CELL_COUNT;
 
 // Vertex (24 bytes): position, color, aux color (water: sea floor), info: bits 0-15 icon, 16-17 axis
-// (top, x, z), 18 water, 19 wall faces -x/-z, 20-23 sky light. Colors are unlit: the shader applies the lightmap.
+// (top, x, z), 18 water, 19 wall faces -x/-z, 20-23 sky light, 24 ice, 25 ice top with water under it. Colors are unlit:
+// the shader applies the lightmap.
 public final class LodMesher {
     public static final int VERTEX_BYTES = 24;
     private static final int UNKNOWN = -1;
@@ -21,15 +22,17 @@ public final class LodMesher {
         public final short[] height, ground;
         public final int[] color, aux, groundColor;
         public final byte[] flags;
-        public final char[] topIcon = new char[CELL_COUNT], sideIcon = new char[CELL_COUNT], fillIcon = new char[CELL_COUNT];
-        public final int[] fillColor = new int[CELL_COUNT];
-        public final int[] deepColor = new int[CELL_COUNT], trunkColor = new int[CELL_COUNT];
-        public final char[] deepIcon = new char[CELL_COUNT], trunkIcon = new char[CELL_COUNT];
-        public final boolean[] water = new boolean[CELL_COUNT];
+        private final short[] topState, sideState, groundState, groundSideState;
+        // Derived from the states by resolve(), on the mesher thread.
+        char[] topIcon, sideIcon, fillIcon;
+        int[] fillColor;
+        int[] deepColor, trunkColor;
+        char[] deepIcon, trunkIcon;
+        boolean[] water, ice;
         /** Under crowns and floating tops; side icon 0 = unknown. */
-        public final char[] groundTopIcon = new char[CELL_COUNT], groundSideIcon = new char[CELL_COUNT];
-        public final char[] groundFillIcon = new char[CELL_COUNT], groundDeepIcon = new char[CELL_COUNT];
-        public final int[] groundSideColor = new int[CELL_COUNT], groundFillColor = new int[CELL_COUNT], groundDeepColor = new int[CELL_COUNT];
+        char[] groundTopIcon, groundSideIcon;
+        char[] groundFillIcon, groundDeepIcon;
+        int[] groundSideColor, groundFillColor, groundDeepColor;
         public final byte[] slab;
         public final int[][] edges;
         public final int anchorX, anchorZ;
@@ -49,18 +52,46 @@ public final class LodMesher {
             this.groundColor = t.groundColor.clone();
             this.flags = t.flags.clone();
             this.slab = t.slab.clone();
+            this.topState = t.topState.clone();
+            this.sideState = t.sideState.clone();
+            this.groundState = t.groundState.clone();
+            this.groundSideState = t.groundSideState.clone();
+            this.edges = edges;
+            this.anchorX = anchorX;
+            this.anchorZ = anchorZ;
+        }
+
+        void resolve() {
+            topIcon = new char[CELL_COUNT];
+            sideIcon = new char[CELL_COUNT];
+            fillIcon = new char[CELL_COUNT];
+            fillColor = new int[CELL_COUNT];
+            deepColor = new int[CELL_COUNT];
+            trunkColor = new int[CELL_COUNT];
+            deepIcon = new char[CELL_COUNT];
+            trunkIcon = new char[CELL_COUNT];
+            water = new boolean[CELL_COUNT];
+            ice = new boolean[CELL_COUNT];
+            groundTopIcon = new char[CELL_COUNT];
+            groundSideIcon = new char[CELL_COUNT];
+            groundFillIcon = new char[CELL_COUNT];
+            groundDeepIcon = new char[CELL_COUNT];
+            groundSideColor = new int[CELL_COUNT];
+            groundFillColor = new int[CELL_COUNT];
+            groundDeepColor = new int[CELL_COUNT];
             for (int i = 0; i < CELL_COUNT; i++) {
-                int ts = t.topState[i] & 0xFFFF, ss = t.sideState[i] & 0xFFFF;
+                int ts = topState[i] & 0xFFFF, ss = sideState[i] & 0xFFFF;
                 topIcon[i] = (char) LodColors.topIcon(ts);
                 sideIcon[i] = (char) LodColors.wallIcon(ts, ss);
                 water[i] = LodColors.isWaterState(ts);
+                ice[i] = LodColors.isIceState(ts);
                 int fs = LodColors.fillState(ss);
                 if (fs != ss) {
                     fillIcon[i] = (char) LodColors.sideIcon(fs);
                     fillColor[i] = LodColors.sideColor(fs >> 4, fs & 15, 0);
                 } else {
                     fillIcon[i] = sideIcon[i];
-                    fillColor[i] = t.aux[i];
+                    fillColor[i] = aux[i];
                 }
                 int ds = LodColors.deepState(fs);
                 if (ds != fs && !water[i]) {
@@ -70,7 +101,7 @@ public final class LodMesher {
                     deepIcon[i] = fillIcon[i];
                     deepColor[i] = fillColor[i];
                 }
-                int gt = t.groundState[i] & 0xFFFF, gs = t.groundSideState[i] & 0xFFFF;
+                int gt = groundState[i] & 0xFFFF, gs = groundSideState[i] & 0xFFFF;
                 if (gs != 0) {
                     groundTopIcon[i] = (char) LodColors.topIcon(gt);
                     groundSideIcon[i] = (char) LodColors.wallIcon(gt, gs);
@@ -84,12 +115,9 @@ public final class LodMesher {
                 if ((flags[i] & LodTile.TRUNK) != 0) {
                     int ls = LodColors.logState(ts, ss);
                     trunkIcon[i] = (char) LodColors.sideIcon(ls);
-                    trunkColor[i] = LodColors.trunkColor(ls, LodColors.sideColor(ls >> 4, ls & 15, 0), t.color[i]);
+                    trunkColor[i] = LodColors.trunkColor(ls, LodColors.sideColor(ls >> 4, ls & 15, 0), color[i]);
                 }
             }
-            this.edges = edges;
-            this.anchorX = anchorX;
-            this.anchorZ = anchorZ;
         }
     }
 
@@ -126,24 +154,26 @@ public final class LodMesher {
     public static int[][] gatherEdges(LodStore store, LodTile t) {
         int[][] e = new int[12][CELLS];
         int gx = t.tx * CELLS, gz = t.tz * CELLS;
-        for (int k = 0; k < CELLS; k++) {
-            gatherEdge(store, t.level, gx - 1, gz + k, e, 0, k);
-            gatherEdge(store, t.level, gx + CELLS, gz + k, e, 1, k);
-            gatherEdge(store, t.level, gx + k, gz - 1, e, 2, k);
-            gatherEdge(store, t.level, gx + k, gz + CELLS, e, 3, k);
-        }
+        gatherEdge(store, t.level, gx - 1, gz, 0, 1, e, 0);
+        gatherEdge(store, t.level, gx + CELLS, gz, 0, 1, e, 1);
+        gatherEdge(store, t.level, gx, gz - 1, 1, 0, e, 2);
+        gatherEdge(store, t.level, gx, gz + CELLS, 1, 0, e, 3);
         return e;
     }
 
-    private static void gatherEdge(LodStore store, int level, int x, int z, int[][] e, int side, int k) {
-        e[side][k] = e[4 + side][k] = store.heightAt(level, x, z);
-        e[8 + side][k] = Integer.MIN_VALUE;
+    /** The 16 cells from (x, z) in steps of (dx, dz): they are in one neighbor tile. */
+    private static void gatherEdge(LodStore store, int level, int x, int z, int dx, int dz, int[][] e, int side) {
         LodTile n = store.get(level, x >> 4, z >> 4);
-        int ci = (z & 15) * CELLS + (x & 15);
-        if (n != null && isCrown(level, (n.flags[ci] & LodTile.KNOWN) != 0, n.groundColor[ci], n.ground[ci], n.height[ci], n.slab[ci],
-                LodColors.isWaterState(n.topState[ci] & 0xFFFF))) {
-            e[4 + side][k] = n.ground[ci];
-            e[8 + side][k] = crownFloor(n.ground[ci], n.height[ci], n.slab[ci]);
+        for (int k = 0; k < CELLS; k++, x += dx, z += dz) {
+            int ci = (z & 15) * CELLS + (x & 15);
+            boolean known = n != null && (n.flags[ci] & LodTile.KNOWN) != 0;
+            e[side][k] = e[4 + side][k] = known ? n.height[ci] : store.heightAt(level, x, z);
+            e[8 + side][k] = Integer.MIN_VALUE;
+            if (known && isCrown(level, true, n.groundColor[ci], n.ground[ci], n.height[ci], n.slab[ci],
+                    LodColors.isWaterState(n.topState[ci] & 0xFFFF))) {
+                e[4 + side][k] = n.ground[ci];
+                e[8 + side][k] = crownFloor(n.ground[ci], n.height[ci], n.slab[ci]);
+            }
         }
     }
 
@@ -200,14 +230,17 @@ public final class LodMesher {
                 g.deepColor[k] = in.groundDeepColor[k];
                 g.deepIcon[k] = in.groundDeepIcon[k];
             } else {
+                // Water and ice keep the floor in aux (the shader shows it under real water and ice), not their side color.
+                boolean floorAux = in.water[k] || in.ice[k];
                 g.topColor[k] = crown ? in.groundColor[k] : in.color[k];
                 g.topIcon[k] = crown ? 0 : in.topIcon[k];
-                g.wallColor[k] = crown ? in.fillColor[k] : in.water[k] ? in.color[k] : in.aux[k];
+                g.wallColor[k] = crown ? in.fillColor[k] : in.water[k] ? in.color[k]
+                        : in.ice[k] ? LodColors.underIceColor(in.color[k]) : in.aux[k];
                 g.wallIcon[k] = crown ? in.fillIcon[k] : in.sideIcon[k];
-                g.fillColor[k] = in.water[k] ? g.wallColor[k] : in.fillColor[k];
-                g.fillIcon[k] = in.water[k] ? g.wallIcon[k] : in.fillIcon[k];
-                g.deepColor[k] = in.water[k] ? g.fillColor[k] : in.deepColor[k];
-                g.deepIcon[k] = in.water[k] ? g.fillIcon[k] : in.deepIcon[k];
+                g.fillColor[k] = floorAux ? g.wallColor[k] : in.fillColor[k];
+                g.fillIcon[k] = floorAux ? g.wallIcon[k] : in.fillIcon[k];
+                g.deepColor[k] = floorAux ? g.fillColor[k] : in.deepColor[k];
+                g.deepIcon[k] = floorAux ? g.fillIcon[k] : in.deepIcon[k];
             }
 
             cr.present[k] = crown;
@@ -240,7 +273,7 @@ public final class LodMesher {
         }
         for (int k = 0; k < CELL_COUNT; k++) {
             groundLight[k] = !cr.present[k] ? 15 : 15 - (15 - Math.max(0, skyLight[k]) + 1) / 2;
-            if (in.water[k])
+            if (in.water[k] || in.ice[k])
                 groundLight[k] = LodColors.floorLight(in.aux[k]);
         }
     }
@@ -262,6 +295,7 @@ public final class LodMesher {
         // Slight overlap, so T-junctions can't leave pixel holes.
         eps = 0.02f * c;
 
+        in.resolve();
         setupLayers(in);
         emitLayer(in, groundLayer, c, ox, oz);
         emitLayer(in, crownLayer, c, ox, oz);
@@ -311,9 +345,11 @@ public final class LodMesher {
                 float x1 = ox + (i + w) * c + (sealed(in, L, h, i + w, j, 0, 1, d) ? eps : 0);
                 float z0 = oz + j * c - (sealed(in, L, h, i, j - 1, 1, 0, w) ? eps : 0);
                 float z1 = oz + (j + d) * c + (sealed(in, L, h, i, j + d, 1, 0, w) ? eps : 0);
-                boolean water = L == groundLayer && in.water[k];
-                int info = L.topIcon[k] | (water ? 1 << 18 : 0) | lightBits(L == groundLayer ? groundLight[k] : 15);
-                int aux = water ? rgba(in.aux[k]) : 0;
+                boolean water = L == groundLayer && in.water[k], ice = L == groundLayer && in.ice[k];
+                int info = L.topIcon[k] | (water ? 1 << 18 : 0) | (ice ? 1 << 24 : 0) | lightBits(L == groundLayer ? groundLight[k] : 15);
+                if (ice && LodColors.iceOverWater(in.aux[k]))
+                    info |= 1 << 25;
+                int aux = water || ice ? rgba(in.aux[k]) : 0;
                 int ao = cornerAo[k];
                 int col = L.topColor[k];
                 // Real water surfaces are 8/9 of a block high (a source block's fluid height).
@@ -334,11 +370,11 @@ public final class LodMesher {
             for (int line = 0; line < CELLS; line++) {
                 int runStart = -1, runTop = 0, runBottom = 0, runColor = 0, runIcon = 0, runAux = 0, runFill = 0, runFillIcon = 0;
                 int runDeep = 0, runDeepIcon = 0;
-                boolean runWater = false, runBorderWall = false;
+                boolean runWater = false, runIce = false, runBorderWall = false;
                 int runLight = 15;
                 for (int pos = 0; pos <= CELLS; pos++) {
                     int top = 0, bottom = 0, col = 0, icon = 0, aux = 0, fill = 0, fillIcon = 0, deep = 0, deepIcon = 0;
-                    boolean face = false, water = false, borderWall = false;
+                    boolean face = false, water = false, ice = false, borderWall = false;
                     int light = 15;
                     if (pos < CELLS) {
                         int i = xFace ? line : pos;
@@ -348,9 +384,9 @@ public final class LodMesher {
                             top = L.h[k];
                             int nh = neighborHeight(in, L, i, j, dir);
                             bottom = nh == UNKNOWN ? top - skirt : nh;
-                            if (L.chunkBorderWalls && bottom >= top && !in.water[k] && onChunkBorder(in, i, j, dir)) {
+                            if (L.chunkBorderWalls && bottom >= top && !in.water[k] && !in.ice[k] && onChunkBorder(in, i, j, dir)) {
                                 // A real neighbor chunk can be lower than its coarse LOD height: close the gap with a skirt wall.
-                                // Not for water: it would show through the real water.
+                                // Not for water and ice: it would show through the real water or ice.
                                 bottom = Math.max(0, top - 4 * c);
                                 borderWall = true;
                             }
@@ -366,9 +402,10 @@ public final class LodMesher {
                             if (bottom < top) {
                                 face = true;
                                 water = L == groundLayer && in.water[k];
+                                ice = L == groundLayer && in.ice[k];
                                 col = clipped ? L.fillColor[k] : L.wallColor[k];
                                 icon = clipped ? L.fillIcon[k] : L.wallIcon[k];
-                                aux = water ? in.aux[k] : 0;
+                                aux = water || ice ? in.aux[k] : 0;
                                 light = L == groundLayer ? groundLight[k] : 15;
                                 fill = L.fillColor[k];
                                 fillIcon = L.fillIcon[k];
@@ -378,11 +415,12 @@ public final class LodMesher {
                         }
                     }
                     if (runStart >= 0 && (!face || top != runTop || bottom != runBottom || col != runColor || icon != runIcon || water != runWater
-                            || light != runLight || borderWall != runBorderWall
+                            || ice != runIce || light != runLight || borderWall != runBorderWall
                             || fill != runFill || fillIcon != runFillIcon || deep != runDeep || deepIcon != runDeepIcon)) {
                         int depthShade = Math.max(110, shade - Math.min(runTop - runBottom, 16) * 4);
-                        int axisBits = (xFace ? 1 : 2) << 16 | (dir % 2 == 0 ? 1 << 19 : 0) | (runWater ? 1 << 18 : 0) | lightBits(runLight);
-                        int auxRgba = runWater ? rgba(runAux) : 0;
+                        int axisBits = (xFace ? 1 : 2) << 16 | (dir % 2 == 0 ? 1 << 19 : 0) | (runWater ? 1 << 18 : 0) | (runIce ? 1 << 24 : 0)
+                                | lightBits(runLight);
+                        int auxRgba = runWater || runIce ? rgba(runAux) : 0;
                         int wh = runTop - runBottom;
                         int s1 = runFill != runColor || runFillIcon != runIcon ? Math.max(runBottom, runTop - 1) : runTop;
                         int s2 = runDeep != runFill || runDeepIcon != runFillIcon
@@ -408,6 +446,7 @@ public final class LodMesher {
                         runColor = col;
                         runIcon = icon;
                         runWater = water;
+                        runIce = ice;
                         runBorderWall = borderWall;
                         runLight = light;
                         runAux = aux;
@@ -424,26 +463,43 @@ public final class LodMesher {
     /** Crown layer walls only reach down to a neighbor's top: the part beside the open gap under a crown neighbor is added here. */
     private void emitGapWalls(Input in, int c, float ox, float oz) {
         Layer g = groundLayer, cr = crownLayer;
-        for (int k = 0; k < CELL_COUNT; k++) {
-            if (!cr.present[k])
-                continue;
-            int i = k & 15, j = k >> 4;
-            for (int dir = 0; dir < 4; dir++) {
-                int ni = i + (dir == 0 ? -1 : dir == 1 ? 1 : 0), nj = j + (dir == 2 ? -1 : dir == 3 ? 1 : 0);
-                boolean inside = ni >= 0 && ni < CELLS && nj >= 0 && nj < CELLS;
-                int nk = inside ? nj * CELLS + ni : -1;
-                int nFloor = inside ? (cr.present[nk] ? cr.floor[nk] : Integer.MIN_VALUE) : edge(in, 8, ni, nj);
-                if (nFloor == Integer.MIN_VALUE)
-                    continue;
-                int nGround = inside ? g.nh[nk] : edge(in, 4, ni, nj);
-                int top = Math.min(cr.h[k], nFloor), bottom = Math.max(nGround, cr.floor[k]);
-                if (bottom >= top)
-                    continue;
-                boolean xFace = dir < 2;
-                int shade = xFace ? 153 : 204, depthShade = Math.max(110, shade - Math.min(top - bottom, 16) * 4);
-                int info = cr.fillIcon[k] | (xFace ? 1 : 2) << 16 | (dir % 2 == 0 ? 1 << 19 : 0) | lightBits(15);
-                emitSide(dir, xFace ? i : j, xFace ? j : i, (xFace ? j : i) + 1, bottom, top + eps,
-                        rgba(shadeColor(cr.fillColor[k], shade)), rgba(shadeColor(cr.fillColor[k], depthShade)), 0, info, ox, oz, c);
+        for (int dir = 0; dir < 4; dir++) {
+            boolean xFace = dir < 2;
+            int shade = xFace ? 153 : 204;
+            for (int line = 0; line < CELLS; line++) {
+                int runStart = -1, runTop = 0, runBottom = 0, runColor = 0, runIcon = 0;
+                for (int pos = 0; pos <= CELLS; pos++) {
+                    int top = 0, bottom = 0, col = 0, icon = 0;
+                    boolean face = false;
+                    int i = xFace ? line : pos, j = xFace ? pos : line, k = j * CELLS + i;
+                    if (pos < CELLS && cr.present[k]) {
+                        int ni = i + (dir == 0 ? -1 : dir == 1 ? 1 : 0), nj = j + (dir == 2 ? -1 : dir == 3 ? 1 : 0);
+                        boolean inside = ni >= 0 && ni < CELLS && nj >= 0 && nj < CELLS;
+                        int nk = inside ? nj * CELLS + ni : -1;
+                        int nFloor = inside ? (cr.present[nk] ? cr.floor[nk] : Integer.MIN_VALUE) : edge(in, 8, ni, nj);
+                        if (nFloor != Integer.MIN_VALUE) {
+                            top = Math.min(cr.h[k], nFloor);
+                            bottom = Math.max(inside ? g.nh[nk] : edge(in, 4, ni, nj), cr.floor[k]);
+                            face = bottom < top;
+                            col = cr.fillColor[k];
+                            icon = cr.fillIcon[k];
+                        }
+                    }
+                    if (runStart >= 0 && (!face || top != runTop || bottom != runBottom || col != runColor || icon != runIcon)) {
+                        int depthShade = Math.max(110, shade - Math.min(runTop - runBottom, 16) * 4);
+                        int info = runIcon | (xFace ? 1 : 2) << 16 | (dir % 2 == 0 ? 1 << 19 : 0) | lightBits(15);
+                        emitSide(dir, line, runStart, pos, runBottom, runTop + eps, rgba(shadeColor(runColor, shade)),
+                                rgba(shadeColor(runColor, depthShade)), 0, info, ox, oz, c);
+                        runStart = -1;
+                    }
+                    if (face && runStart < 0) {
+                        runStart = pos;
+                        runTop = top;
+                        runBottom = bottom;
+                        runColor = col;
+                        runIcon = icon;
+                    }
+                }
             }
         }
     }
@@ -536,7 +592,8 @@ public final class LodMesher {
         return !used[other] && L.present[other] && cornerAo[other] == 0 && L.h[other] == L.h[k]
                 && L.topColor[other] == L.topColor[k] && L.topIcon[other] == L.topIcon[k]
                 && L.floor[other] == L.floor[k] && L.fillColor[other] == L.fillColor[k] && L.fillIcon[other] == L.fillIcon[k]
-                && in.water[other] == in.water[k] && (!in.water[k] || in.aux[other] == in.aux[k]);
+                && in.water[other] == in.water[k] && in.ice[other] == in.ice[k]
+                && (!in.water[k] && !in.ice[k] || in.aux[other] == in.aux[k]);
     }
 
     private void emitSide(int dir, int line, int from, int to, int bottomI, float top, int rgba, int rgbaBottom, int aux, int info,

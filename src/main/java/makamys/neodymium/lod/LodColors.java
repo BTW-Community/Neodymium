@@ -389,24 +389,21 @@ public final class LodColors {
                 t.waterPremul[2], t.biomeWater[biome & 255] & 0xFFFFFF);
     }
 
+    /** Sky light left at the floor under ice and `depth` blocks of water. */
+    private static int iceFloorLight(int depth) {
+        int iceOpacity = Block.ice != null ? Block.lightOpacity[Block.ice.blockID] : 3;
+        int waterOpacity = Block.waterStill != null ? Block.lightOpacity[Block.waterStill.blockID] : 3;
+        return Math.max(0, 15 - iceOpacity - waterOpacity * depth);
+    }
+
     /** Real ice is translucent: its texture over the water surface and the floor, lit as seen through the ice. */
     public static int iceColor(int depth, int floorId, int floorMeta, int biome) {
-        return iceColor(depth, floorId, floorMeta, biome, true);
-    }
-
-    /** What is seen through ice: the water surface and the floor. Walls of ice cells show it (behind real ice faces). */
-    public static int underIceColor(int depth, int floorId, int floorMeta, int biome) {
-        return iceColor(depth, floorId, floorMeta, biome, false);
-    }
-
-    private static int iceColor(int depth, int floorId, int floorMeta, int biome, boolean withIce) {
         Table t = table;
         int ice = Block.ice != null ? Block.ice.blockID : 0;
         if (t == null || t.icePremul == null)
             return topColor(ice, 0, biome);
-        int iceOpacity = Block.lightOpacity[ice], waterOpacity = Block.waterStill != null ? Block.lightOpacity[Block.waterStill.blockID] : 3;
         int floor = floorId > 0 ? topColor(floorId, floorMeta, biome) : 0xFF303030;
-        float fb = brightness(Math.max(0, 15 - iceOpacity - waterOpacity * depth)), wb = brightness(Math.max(0, 15 - iceOpacity));
+        float fb = brightness(iceFloorLight(depth)), wb = brightness(Math.max(0, 15 - Block.lightOpacity[ice]));
         float k = depth > 0 ? waterTransmission() : 1f;
         float[] under = new float[3];
         int water = waterSurfaceColor(biome);
@@ -414,10 +411,37 @@ public final class LodColors {
             int shift = 16 - c * 8;
             under[c] = k * ((floor >> shift) & 255) / 255f * fb + (depth > 0 ? ((water >> shift) & 255) / 255f * wb : 0f);
         }
-        if (!withIce)
-            return rgb(under[0], under[1], under[2]);
         float a = 1f - t.iceAlpha;
         return rgb(t.icePremul[0] + a * under[0], t.icePremul[1] + a * under[1], t.icePremul[2] + a * under[2]);
+    }
+
+    /** The floor under ice, like floorColor: where real ice is drawn, it and the real water are blended over this. */
+    public static int iceFloorColor(int depth, int floorId, int floorMeta, int biome) {
+        int c = floorId > 0 ? topColor(floorId, floorMeta, biome) : 0xFF303030;
+        return (0xF0 | iceFloorLight(depth)) << 24 | (c & 0xFFFFFF);
+    }
+
+    /** Whether there is water between the ice and this iceFloorColor. */
+    public static boolean iceOverWater(int iceFloorColor) {
+        return floorLight(iceFloorColor) < iceFloorLight(0);
+    }
+
+    /** The water surface under ice as iceColor has it, unlit: out = r, g, b. */
+    public static void underIceWater(float[] out) {
+        int water = waterSurfaceColor(0);
+        float wb = brightness(iceFloorLight(0));
+        for (int c = 0; c < 3; c++)
+            out[c] = ((water >> (16 - c * 8)) & 255) / 255f * wb;
+    }
+
+    /** What is seen through ice of this iceColor (the water surface and the floor): the side of an ice cell. */
+    public static int underIceColor(int iceColor) {
+        Table t = table;
+        if (t == null || t.icePremul == null || t.iceAlpha > 0.95f)
+            return iceColor;
+        float a = 1f - t.iceAlpha;
+        return rgb((((iceColor >> 16) & 255) / 255f - t.icePremul[0]) / a, (((iceColor >> 8) & 255) / 255f - t.icePremul[1]) / a,
+                ((iceColor & 255) / 255f - t.icePremul[2]) / a);
     }
 
     public static int snowySideColor() {
@@ -475,6 +499,10 @@ public final class LodColors {
         if (Block.wood != null && logState >> 4 == Block.wood.blockID && (logState & 3) == 3 && crownColor != 0)
             return lerp(barkColor, crownColor, 0.55f);
         return barkColor;
+    }
+
+    public static boolean isIceState(int state) {
+        return Block.ice != null && state >> 4 == Block.ice.blockID;
     }
 
     public static boolean isWaterState(int state) {

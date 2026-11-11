@@ -65,7 +65,8 @@ public final class LodGpu {
     private int[] pageStart = new int[0], pagePos = new int[0];
     private final FloatBuffer projBuf = BufferUtils.createFloatBuffer(16);
     private final FloatBuffer lightBuf = BufferUtils.createFloatBuffer(48);
-    private int uWaterK;
+    private int uWaterK, uIceWater;
+    private final float[] iceWater = new float[3];
 
     // Read a frame late, so they never stall.
     private final int[] queries = new int[2];
@@ -88,6 +89,7 @@ public final class LodGpu {
         uFogEnabled = glGetUniformLocation(program, "fogEnabled");
         uSkyLight = glGetUniformLocation(program, "skyLight");
         uWaterK = glGetUniformLocation(program, "waterTransmission");
+        uIceWater = glGetUniformLocation(program, "iceWater");
         uMask = glGetUniformLocation(program, "mask");
         uAnchorChunk = glGetUniformLocation(program, "anchorChunk");
         uCamChunk = glGetUniformLocation(program, "camChunk");
@@ -428,6 +430,10 @@ public final class LodGpu {
         lightBuf.flip();
         glUniform3(uSkyLight, lightBuf);
         glUniform1f(uWaterK, LodColors.waterTransmission());
+        LodColors.underIceWater(iceWater);
+        int top = skyLightmap[15];
+        glUniform3f(uIceWater, iceWater[0] * ((top >> 16) & 255) / 255f, iceWater[1] * ((top >> 8) & 255) / 255f,
+                iceWater[2] * (top & 255) / 255f);
         glUniform1i(uMask, 7);
         glUniform2i(uAnchorChunk, anchorChunkX, anchorChunkZ);
         glUniform2i(uCamChunk, camChunkX, camChunkZ);

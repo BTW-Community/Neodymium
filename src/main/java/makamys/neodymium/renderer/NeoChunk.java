@@ -49,6 +49,8 @@ public class NeoChunk {
 			unsettle();
 			return false;
 		}
+		if (settled && (surfaceSections & ~builtSections) == 0)
+			return true;
 		// Vanilla only builds sections in view: one coming into view unbuilt would be a hole.
 		int inView = renderer.sectionsInView(x, z, surfaceSections);
 		if ((inView & ~builtSections) != 0) {

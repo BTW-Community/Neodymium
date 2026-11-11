@@ -4,6 +4,7 @@ flat in vec4 Aux;
 flat in uint Info;
 in float FogFactor;
 in vec3 APos;
+in vec3 Rel;
 in float ViewDepth;
 
 uniform vec4 fogColor;
@@ -12,6 +13,9 @@ uniform sampler2D mask;
 uniform ivec2 anchorChunk;
 uniform ivec2 camChunk;
 uniform float realFar;
+// Lit water surface under ice, and how much of the floor shows through water.
+uniform vec3 iceWater;
+uniform float waterTransmission;
 // The block texture atlas, and per icon: rect (row 0), effective average (row 1), opaque average (row 2).
 uniform sampler2D atlas;
 uniform sampler2D icons;
@@ -22,7 +26,8 @@ const float HOLE_BRIGHTNESS = 0.55;
 
 void main()
 {
-    bool water = (Info & (1u << 18)) != 0u;
+    // Real water and ice are translucent: their LOD shows the floor as soon as they are drawn.
+    bool water = (Info & ((1u << 18) | (1u << 24))) != 0u;
     // Derivatives first: they must not be taken after a discard.
     uint axis = (Info >> 16) & 3u;
     vec2 p = axis == 0u ? APos.xz : (axis == 1u ? vec2(APos.z, -APos.y) : vec2(APos.x, -APos.y));
@@ -37,11 +42,21 @@ void main()
 
     vec3 col;
     if (masked) {
-        // Real terrain covers this. Under water keep the sea floor: real water is blended over it, and the real
+        // Real terrain covers this. Under water and ice keep the floor: they are blended over it, and the real
         // floor is often occlusion culled.
         if (!water)
             discard;
         col = Aux.rgb;
+        // Real ice lies on real water. A view ray that leaves the real chunks before reaching that water (at their far
+        // edge) gets it from here.
+        if ((Info & (1u << 25)) != 0u && Rel.y < -0.01) {
+            vec2 run = Rel.xz * (1.12 / -Rel.y);
+            run *= min(1.0, 48.0 / max(length(run), 0.001));
+            ivec2 below = ivec2(floor((APos.xz + run) / 16.0)) + anchorChunk;
+            ivec2 bd = abs(below - camChunk);
+            if (max(bd.x, bd.y) >= 120 || texelFetch(mask, below & 255, 0).r < 0.25)
+                col = iceWater + waterTransmission * col;
+        }
     } else {
         col = Color.rgb;
         int icon = int(Info & 0xFFFFu);
