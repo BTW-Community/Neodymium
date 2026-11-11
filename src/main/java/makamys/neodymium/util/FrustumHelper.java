@@ -102,6 +102,22 @@ public class FrustumHelper {
     }
     
     /**
+     * Like testAABB for a box of boxes: -1 if it is outside by more than the margin (then so is everything in it),
+     * 1 if inside by more than the margin, 0 if its contents need their own test.
+     */
+    public int classifyAABB(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, float margin) {
+        boolean inside = true;
+        for (Plane plane : planes) {
+            boolean px = plane.a >= 0, py = plane.b >= 0, pz = plane.c >= 0;
+            if (plane.distance(px ? maxX : minX, py ? maxY : minY, pz ? maxZ : minZ) < -margin) {
+                return -1;
+            }
+            inside &= plane.distance(px ? minX : maxX, py ? minY : maxY, pz ? minZ : maxZ) > margin;
+        }
+        return inside ? 1 : 0;
+    }
+
+    /**
      * Test if a sphere intersects or is inside the frustum
      * @param centerX sphere center X
      * @param centerY sphere center Y

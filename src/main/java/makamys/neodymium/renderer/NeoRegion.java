@@ -12,6 +12,7 @@ public class NeoRegion {
     public static final int SIZE = 64;
 	
 	private NeoChunk[][] data = new NeoChunk[SIZE][SIZE];
+	private final List<NeoChunk> chunks = new ArrayList<>();
 	
 	int regionX, regionZ;
 
@@ -36,12 +37,6 @@ public class NeoRegion {
 	public NeoRegion(int regionX, int regionZ) {
 		this.regionX = regionX;
 		this.regionZ = regionZ;
-
-		for(int i = 0; i < SIZE; i++) {
-			for(int j = 0; j < SIZE; j++) {
-				data[i][j] = new NeoChunk(regionX * SIZE + i, regionZ * SIZE + j, this);
-			}
-		}
 	}
 	
 	public static NeoRegion load(int regionX, int regionZ) {
@@ -52,22 +47,29 @@ public class NeoRegion {
 		return getChunk(chunkXAbs - regionX * SIZE, chunkZAbs - regionZ * SIZE);
 	}
 	
+	/** Created on first use: most of a region's 64x64 chunks are never touched. */
 	public NeoChunk getChunk(int x, int z) {
 		if(x >= 0 && x < SIZE && z >= 0 && z < SIZE) {
-			return data[x][z];
+			NeoChunk chunk = data[x][z];
+			if(chunk == null) {
+				chunk = data[x][z] = new NeoChunk(regionX * SIZE + x, regionZ * SIZE + z, this);
+				chunks.add(chunk);
+			}
+			return chunk;
 		} else {
 			return null;
 		}
 	}
 	
+	/** Null if nothing has used this chunk yet. */
+	public NeoChunk getChunkIfPresent(int chunkXAbs, int chunkZAbs) {
+		int x = chunkXAbs - regionX * SIZE, z = chunkZAbs - regionZ * SIZE;
+		return x >= 0 && x < SIZE && z >= 0 && z < SIZE ? data[x][z] : null;
+	}
+	
 	public void tick() {
-		for(int i = 0; i < SIZE; i++) {
-			for(int j = 0; j < SIZE; j++) {
-				NeoChunk chunk = data[i][j];
-				if(chunk != null) {
-					chunk.tick();
-				}
-			}
+		for(int i = 0; i < chunks.size(); i++) {
+			chunks.get(i).tick();
 		}
 		
 		if(meshes == 0) {
@@ -78,14 +80,9 @@ public class NeoRegion {
 	}
 	
 	public void destroy() {
-	    for(int i = 0; i < SIZE; i++) {
-            for(int j = 0; j < SIZE; j++) {
-                NeoChunk chunk = data[i][j];
-                if(chunk != null) {
-                    chunk.destroy();
-                }
-            }
-        }
+		for(int i = 0; i < chunks.size(); i++) {
+			chunks.get(i).destroy();
+		}
 	}
 	
 	public double distanceTaxicab(Entity entity) {

@@ -50,6 +50,8 @@ public final class LodGpu {
         int vao, vbo;
         int used;   // in vertices
         final TreeMap<Integer, Integer> free = new TreeMap<>();
+        /** No free range is longer than this (so a page without room is skipped without a search). */
+        int maxFree = PAGE_VERTICES;
     }
 
     private final List<Page> pages = new ArrayList<>();
@@ -321,9 +323,11 @@ public final class LodGpu {
                     return -1;
             }
             Page p = pages.get(i);
-            if (PAGE_VERTICES - p.used < n)
+            if (PAGE_VERTICES - p.used < n || p.maxFree < n)
                 continue;
+            int longest = 0;
             for (Map.Entry<Integer, Integer> e : p.free.entrySet()) {
+                longest = Math.max(longest, e.getValue());
                 if (e.getValue() >= n) {
                     int start = e.getKey(), len = e.getValue();
                     p.free.remove(start);
@@ -334,6 +338,7 @@ public final class LodGpu {
                     return start;
                 }
             }
+            p.maxFree = longest;
         }
         return -1;
     }
@@ -353,6 +358,7 @@ public final class LodGpu {
             n += nextLen;
         }
         free.put(start, n);
+        p.maxFree = Math.max(p.maxFree, n);
     }
 
     private void updateIconTable() {
@@ -391,20 +397,31 @@ public final class LodGpu {
                      FloatBuffer proj, float offX, float offY, float offZ,
                      float[] fogColor, float fogStart, float fogEnd, int fogMode, float fogDensity, boolean fogEnabled,
                      int[] skyLightmap, int anchorChunkX, int anchorChunkZ, int camChunkX, int camChunkZ, float realFar) {
-        StagingUpload.flush();
         int n = nSlots;
-        if (n == 0)
+        if (n == 0) {
+            StagingUpload.flush();
             return;
+        }
         if (firsts.capacity() < n) {
             firsts = BufferUtils.createIntBuffer(Integer.highestOneBit(n) << 1);
             counts = BufferUtils.createIntBuffer(firsts.capacity());
         }
 
+        // All queries first: after the uploads are issued, each one would wait for the driver to finish them.
         boolean cull = glIsEnabled(GL_CULL_FACE);
         boolean blend = glIsEnabled(GL_BLEND);
         boolean alphaTest = glIsEnabled(GL_ALPHA_TEST);
         boolean depthTest = glIsEnabled(GL_DEPTH_TEST);
         int prevProgram = glGetInteger(GL_CURRENT_PROGRAM);
+        glActiveTexture(GL_TEXTURE0);
+        int prevAtlas = glGetInteger(GL_TEXTURE_BINDING_2D);
+        int q = queryIndex;
+        if (timerSupported && queryIssued[q] && glGetQueryObjecti(queries[q], GL_QUERY_RESULT_AVAILABLE) != 0) {
+            long ns = GL33.glGetQueryObjecti64(queries[q], GL_QUERY_RESULT);
+            gpuMicros = gpuMicros == 0 ? ns / 1000.0 : gpuMicros * 0.95 + ns / 1000.0 * 0.05;
+            queryIssued[q] = false;
+        }
+        StagingUpload.flush();
 
         glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_CULL_FACE);
@@ -451,23 +468,14 @@ public final class LodGpu {
             maskDirty = false;
         }
 
-        int q = queryIndex;
-        if (timerSupported) {
-            if (queryIssued[q] && glGetQueryObjecti(queries[q], GL_QUERY_RESULT_AVAILABLE) != 0) {
-                long ns = GL33.glGetQueryObjecti64(queries[q], GL_QUERY_RESULT);
-                gpuMicros = gpuMicros == 0 ? ns / 1000.0 : gpuMicros * 0.95 + ns / 1000.0 * 0.05;
-                queryIssued[q] = false;
-            }
-            if (!queryIssued[q])
-                glBeginQuery(GL_TIME_ELAPSED, queries[q]);
-        }
+        if (timerSupported && !queryIssued[q])
+            glBeginQuery(GL_TIME_ELAPSED, queries[q]);
         updateIconTable();
         glUniform1i(uAtlas, 0);
         glUniform1i(uIcons, 6);
         glActiveTexture(GL_TEXTURE0 + 6);
         glBindTexture(GL_TEXTURE_2D, iconTex);
         glActiveTexture(GL_TEXTURE0);
-        int prevAtlas = glGetInteger(GL_TEXTURE_BINDING_2D);
         glBindTexture(GL_TEXTURE_2D, LodColors.atlasTexture());
 
         int np = pages.size();

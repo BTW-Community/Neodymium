@@ -56,6 +56,9 @@ public class NeoRenderer {
 
     private int[] shaderProgramsFog = {0, 0};
     private int[] shaderProgramsNoFog = {0, 0};
+    private final Map<Integer, Map<String, Integer>> uniformLocations = new HashMap<>();
+    private int fogMode;
+    private float fogDensity;
     private List<GPUMemoryManager> mems = new ArrayList<>();
     private Map<Integer, List<GPUMemoryManager>> memMap = new HashMap<>();
     private AttributeSet attributes;
@@ -295,7 +298,8 @@ public class NeoRenderer {
                 region.batchFirst = mem.piFirst.position();
                 for (Mesh mesh : region.getSentMeshes()) {
                     WorldRenderer wr = ((ChunkMesh) mesh).wr;
-                    if (lodActive && !neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).interior)
+                    NeoChunk neoChunk = lodActive ? neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()) : null;
+                    if (lodActive && !neoChunk.interior)
                         continue; // edge chunk: the LOD terrain covers it
                     if (lodActive && mem.pass == 0)
                         LodManager.noteRealChunk(mesh.chunkX(), mesh.chunkZ());
@@ -305,8 +309,7 @@ public class NeoRenderer {
                         }
                         int meshes = mesh.writeToIndexBuffer(mem.piFirst, mem.piCount, eyePosXTDiv, eyePosYTDiv, eyePosZTDiv, mem.pass);
                         if (lodActive && meshes > 0)
-                            LodManager.markRealChunkDrawn(mesh.chunkX(), mesh.chunkZ(),
-                                    neoRegion.getChunkAbsolute(mesh.chunkX(), mesh.chunkZ()).isSettled(frameMillis), mem.pass == 1);
+                            LodManager.markRealChunkDrawn(mesh.chunkX(), mesh.chunkZ(), neoChunk.isSettled(frameMillis), mem.pass == 1);
                         if (shadowPass) {
                             renderedMeshesShadow += meshes;
                         } else {
@@ -496,8 +499,8 @@ public class NeoRenderer {
         int u_renderOffset = -1;
         double camBlockX = Math.floor(eyePosX), camBlockY = Math.floor(eyePosY), camBlockZ = Math.floor(eyePosZ);
         if (!Compat.isOptiFineShadersEnabled()) {
-            u_renderOffset = glGetUniformLocation(getShaderProgram(pass), "renderOffset");
-            int u_cameraFrac = glGetUniformLocation(getShaderProgram(pass), "cameraFrac");
+            u_renderOffset = uniformLocation(getShaderProgram(pass), "renderOffset");
+            int u_cameraFrac = uniformLocation(getShaderProgram(pass), "cameraFrac");
             glUniform3f(u_cameraFrac, (float) (eyePosX - camBlockX), (float) (eyePosY - camBlockY), (float) (eyePosZ - camBlockZ));
         }
 
@@ -552,6 +555,17 @@ public class NeoRenderer {
         return rendered;
     }
 
+    // Asking the driver every frame makes it wait for everything queued so far.
+    private int uniformLocation(int program, String name) {
+        Map<String, Integer> locations = uniformLocations.computeIfAbsent(program, k -> new HashMap<>());
+        Integer location = locations.get(name);
+        if (location == null) {
+            location = org.lwjgl.opengl.GL20.glGetUniformLocation(program, name);
+            locations.put(name, location);
+        }
+        return location;
+    }
+
     private void updateGLValues() {
         glGetFloat(GL_MODELVIEW_MATRIX, modelView);
 
@@ -591,20 +605,22 @@ public class NeoRenderer {
         fogStartEnd.flip();
 
         fogEnabled = GL11.glIsEnabled(GL11.GL_FOG) && !OFUtil.isFogOff();
+        fogMode = glGetInteger(GL_FOG_MODE);
+        fogDensity = glGetFloat(GL_FOG_DENSITY);
     }
 
     private void updateUniforms(double alpha, int pass) {
         int shaderProgram = getShaderProgram(pass);
 
-        int u_modelView = glGetUniformLocation(shaderProgram, "modelView");
-        int u_proj = glGetUniformLocation(shaderProgram, "proj");
-        int u_playerPos = glGetUniformLocation(shaderProgram, "playerPos");
-        int u_viewport = glGetUniformLocation(shaderProgram, "viewport");
-        //int u_projInv = glGetUniformLocation(shaderProgram, "projInv");
-        int u_fogColor = glGetUniformLocation(shaderProgram, "fogColor");
-        int u_fogStartEnd = glGetUniformLocation(shaderProgram, "fogStartEnd");
-        int u_fogMode = glGetUniformLocation(shaderProgram, "fogMode");
-        int u_fogDensity = glGetUniformLocation(shaderProgram, "fogDensity");
+        int u_modelView = uniformLocation(shaderProgram, "modelView");
+        int u_proj = uniformLocation(shaderProgram, "proj");
+        int u_playerPos = uniformLocation(shaderProgram, "playerPos");
+        int u_viewport = uniformLocation(shaderProgram, "viewport");
+        //int u_projInv = uniformLocation(shaderProgram, "projInv");
+        int u_fogColor = uniformLocation(shaderProgram, "fogColor");
+        int u_fogStartEnd = uniformLocation(shaderProgram, "fogStartEnd");
+        int u_fogMode = uniformLocation(shaderProgram, "fogMode");
+        int u_fogDensity = uniformLocation(shaderProgram, "fogDensity");
 
         glUniformMatrix4(u_modelView, false, modelView);
         glUniformMatrix4(u_proj, false, projBuf);
@@ -612,12 +628,12 @@ public class NeoRenderer {
         glUniform4f(u_viewport, viewportBuf.get(0), viewportBuf.get(1), viewportBuf.get(2), viewportBuf.get(3));
         glUniform4(u_fogColor, fogColorBuf);
         glUniform2(u_fogStartEnd, fogStartEnd);
-        glUniform1i(u_fogMode, glGetInteger(GL_FOG_MODE));
-        glUniform1f(u_fogDensity, glGetFloat(GL_FOG_DENSITY));
+        glUniform1i(u_fogMode, fogMode);
+        glUniform1f(u_fogDensity, fogDensity);
         glUniform3f(u_playerPos, (float) eyePosX, (float) eyePosY, (float) eyePosZ);
 
         if (Compat.ft$isDynamicLights()) {
-            int u_playerHandLight = glGetUniformLocation(shaderProgram, "playerHandLight");
+            int u_playerHandLight = uniformLocation(shaderProgram, "playerHandLight");
             if (Compat.isRPLEModPresent()) {
                 short light = Compat.RPLECompat.getLightLevel(Minecraft.getMinecraft().renderViewEntity);
                 /*float r = ServerColorHelper.red(light) / 16.0f;
@@ -633,14 +649,14 @@ public class NeoRenderer {
         if (Compat.isRPLEModPresent()) {
             //TODO connect to RPLE gl api (once that exists)
             // For now we just use the RPLE default texture indices
-            int u_light_r = glGetUniformLocation(shaderProgram, "lightTexR");
-            int u_light_g = glGetUniformLocation(shaderProgram, "lightTexG");
-            int u_light_b = glGetUniformLocation(shaderProgram, "lightTexB");
+            int u_light_r = uniformLocation(shaderProgram, "lightTexR");
+            int u_light_g = uniformLocation(shaderProgram, "lightTexG");
+            int u_light_b = uniformLocation(shaderProgram, "lightTexB");
             glUniform1i(u_light_r, 1);
             glUniform1i(u_light_g, 2);
             glUniform1i(u_light_b, 3);
         } else {
-            int u_light = glGetUniformLocation(shaderProgram, "lightTex");
+            int u_light = uniformLocation(shaderProgram, "lightTex");
             glUniform1i(u_light, 1);
         }
 
@@ -687,6 +703,7 @@ public class NeoRenderer {
     }
 
     public void reloadShader(int pass, AttributeSet attributeSet) {
+        uniformLocations.clear();
         for (int hasFog = 0; hasFog <= 1; hasFog++) {
             Map<String, String> defines = new HashMap<>();
             if (hasFog == 1) {
@@ -814,10 +831,16 @@ public class NeoRenderer {
         return out;
     }
 
+    // A chunk that nothing has used yet has no built sections either: no need to create it for this.
     public void onWorldRendererDirty(WorldRenderer wr) {
         int y = Math.floorDiv(wr.posY, 16);
-        if (y >= 0 && y < 16)
-            getNeoChunk(Math.floorDiv(wr.posX, 16), Math.floorDiv(wr.posZ, 16)).dirtySections |= 1 << y;
+        if (y < 0 || y >= 16)
+            return;
+        int x = Math.floorDiv(wr.posX, 16), z = Math.floorDiv(wr.posZ, 16);
+        NeoRegion region = loadedRegionsMap.get(new ChunkCoordIntPair(Math.floorDiv(x, NeoRegion.SIZE), Math.floorDiv(z, NeoRegion.SIZE)));
+        NeoChunk neoChunk = region == null ? null : region.getChunkIfPresent(x, z);
+        if (neoChunk != null)
+            neoChunk.dirtySections |= 1 << y;
     }
 
     public void onWorldRendererPost(WorldRenderer wr, boolean sort) {

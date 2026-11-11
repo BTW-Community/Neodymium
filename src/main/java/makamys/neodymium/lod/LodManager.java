@@ -337,12 +337,16 @@ public final class LodManager {
     }
 
     private final byte[] frameMask = new byte[256 * 256];
+    /** Indices set in frameMask this frame */
+    private int[] maskTouched = new int[1024];
+    private int maskTouchedCount;
     private int statMaskFull, statMaskPartial;
 
     public static void beginFrameMask() {
         LodManager m = instance;
         if (m != null) {
             Arrays.fill(m.frameMask, (byte) 0);
+            m.maskTouchedCount = 0;
             m.frameRealExtent = 0;
         }
     }
@@ -353,6 +357,11 @@ public final class LodManager {
         if (m == null)
             return;
         int i = (cz & 255) << 8 | (cx & 255);
+        if (m.frameMask[i] == 0) {
+            if (m.maskTouchedCount == m.maskTouched.length)
+                m.maskTouched = Arrays.copyOf(m.maskTouched, m.maskTouchedCount * 2);
+            m.maskTouched[m.maskTouchedCount++] = i;
+        }
         if (complete)
             m.frameMask[i] = (byte) 255;
         else if (translucent && m.frameMask[i] != (byte) 255)
@@ -366,7 +375,8 @@ public final class LodManager {
         if (m == null)
             return;
         int full = 0, partial = 0;
-        for (int i = 0; i < m.frameMask.length; i++) {
+        for (int k = 0; k < m.maskTouchedCount; k++) {
+            int i = m.maskTouched[k];
             byte v = m.frameMask[i];
             if (v == (byte) 255)
                 full++;
@@ -480,6 +490,8 @@ public final class LodManager {
             LodColors.ensureBuilt();
         int[] colors = new int[256], aux = new int[256], groundColor = new int[256];
         short[] top = new short[256], side = new short[256], groundHeight = new short[256];
+        long iceKey = -1;
+        int iceColor = 0, iceFloor = 0;
         for (int i = 0; i < 256; i++) {
             if (s.height[i] <= 0)
                 continue;
@@ -491,8 +503,15 @@ public final class LodManager {
             groundColor[i] = s.groundHeight[i] < s.height[i]
                     ? LodColors.topColor(s.groundBlock[i], s.groundMeta[i] & 15, biome) : 0;
             if (LodSampler.isIce(id)) {
-                colors[i] = LodColors.iceColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
-                aux[i] = LodColors.iceFloorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
+                // Mostly the same for a whole chunk
+                long key = (long) biome << 40 | (long) (s.floorBlock[i] & 0xFFFF) << 16 | (s.floorMeta[i] & 15) << 8 | s.depth[i] & 255;
+                if (key != iceKey) {
+                    iceKey = key;
+                    iceColor = LodColors.iceColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
+                    iceFloor = LodColors.iceFloorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
+                }
+                colors[i] = iceColor;
+                aux[i] = iceFloor;
             } else if (s.depth[i] > 0) {
                 colors[i] = LodColors.waterSurfaceColor(biome);
                 aux[i] = LodColors.floorColor(s.depth[i], s.floorBlock[i], s.floorMeta[i] & 15, biome);
@@ -1040,6 +1059,10 @@ public final class LodManager {
     private int[] dPage = new int[0], dFirst = new int[0], dCount = new int[0];
     private int[] visibleSlots = new int[0];
     private int dN;
+    // Bounds of each CULL_GROUP consecutive slots (neighbors in the quadtree): most groups are culled or kept as a whole.
+    private static final int CULL_GROUP = 16;
+    private double[] gX0 = new double[0], gZ0 = new double[0], gX1 = new double[0], gZ1 = new double[0];
+    private float[] gMinY = new float[0], gMaxY = new float[0];
 
     private void rebuildDrawSlots() {
         int n = drawTiles.size();
@@ -1058,18 +1081,50 @@ public final class LodManager {
         for (int i = n; i < dN; i++)
             dTile[i] = null;
         dN = n;
+        int groups = (n + CULL_GROUP - 1) / CULL_GROUP;
+        if (gX0.length < groups) {
+            int cap = Math.max(groups, gX0.length * 3 / 2);
+            gX0 = new double[cap];
+            gZ0 = new double[cap];
+            gX1 = new double[cap];
+            gZ1 = new double[cap];
+            gMinY = new float[cap];
+            gMaxY = new float[cap];
+        }
+        Arrays.fill(gX0, 0, groups, Double.POSITIVE_INFINITY);
+        Arrays.fill(gZ0, 0, groups, Double.POSITIVE_INFINITY);
+        Arrays.fill(gX1, 0, groups, Double.NEGATIVE_INFINITY);
+        Arrays.fill(gZ1, 0, groups, Double.NEGATIVE_INFINITY);
+        Arrays.fill(gMinY, 0, groups, Float.POSITIVE_INFINITY);
+        Arrays.fill(gMaxY, 0, groups, Float.NEGATIVE_INFINITY);
         for (int i = 0; i < n; i++) {
             LodTile t = drawTiles.get(i);
             dTile[i] = t;
             t.drawSlot = i;
             fillDrawSlot(i, t);
+            int g = i / CULL_GROUP;
+            gX0[g] = Math.min(gX0[g], dX0[i]);
+            gZ0[g] = Math.min(gZ0[g], dZ0[i]);
+            gX1[g] = Math.max(gX1[g], dX0[i] + dSize[i]);
+            gZ1[g] = Math.max(gZ1[g], dZ0[i] + dSize[i]);
+            growCullGroup(i);
         }
     }
 
     private void refreshDrawSlot(LodTile t) {
         int i = t.drawSlot;
-        if (i >= 0 && i < dN && dTile[i] == t)
+        if (i >= 0 && i < dN && dTile[i] == t) {
             fillDrawSlot(i, t);
+            growCullGroup(i);
+        }
+    }
+
+    private void growCullGroup(int i) {
+        if (dCount[i] > 0) {
+            int g = i / CULL_GROUP;
+            gMinY[g] = Math.min(gMinY[g], dMinY[i]);
+            gMaxY[g] = Math.max(gMaxY[g], dMaxY[i]);
+        }
     }
 
     private void fillDrawSlot(int i, LodTile t) {
@@ -1382,15 +1437,25 @@ public final class LodManager {
         statDrawnVertices = 0;
         if (visibleSlots.length < dN)
             visibleSlots = new int[dN];
-        for (int i = 0; i < dN; i++) {
-            int count = dCount[i];
-            if (count <= 0)
+        for (int g = 0, from = 0; from < dN; g++, from += CULL_GROUP) {
+            if (gMinY[g] > gMaxY[g])
+                continue; // nothing to draw in it
+            int group = frustum.classifyAABB(gX0[g] - eyeX, gMinY[g] - eyeY, gZ0[g] - eyeZ, gX1[g] - eyeX, gMaxY[g] - eyeY,
+                    gZ1[g] - eyeZ, 1f);
+            if (group < 0)
                 continue;
-            double x0 = dX0[i] - eyeX, z0 = dZ0[i] - eyeZ, size = dSize[i];
-            if (!frustum.testAABB(x0, dMinY[i] - eyeY, z0, x0 + size, dMaxY[i] - eyeY, z0 + size))
-                continue;
-            visibleSlots[nVisible++] = i;
-            statDrawnVertices += count;
+            for (int i = from, to = Math.min(dN, from + CULL_GROUP); i < to; i++) {
+                int count = dCount[i];
+                if (count <= 0)
+                    continue;
+                if (group == 0) {
+                    double x0 = dX0[i] - eyeX, z0 = dZ0[i] - eyeZ, size = dSize[i];
+                    if (!frustum.testAABB(x0, dMinY[i] - eyeY, z0, x0 + size, dMaxY[i] - eyeY, z0 + size))
+                        continue;
+                }
+                visibleSlots[nVisible++] = i;
+                statDrawnVertices += count;
+            }
         }
         statDrawnTiles = nVisible;
         LodProf.end(LodProf.PRE_TILES, pt);
