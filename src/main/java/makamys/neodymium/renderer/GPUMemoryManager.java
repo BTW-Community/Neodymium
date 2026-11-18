@@ -3,6 +3,7 @@ package makamys.neodymium.renderer;
 import makamys.neodymium.Neodymium;
 import makamys.neodymium.lod.LodProf;
 import makamys.neodymium.renderer.Mesh.GPUStatus;
+import makamys.neodymium.util.GLCaps;
 import makamys.neodymium.util.GuiHelper;
 import makamys.neodymium.util.StagingUpload;
 import org.lwjgl.BufferUtils;
@@ -56,6 +57,8 @@ public class GPUMemoryManager {
 
     public IntBuffer piFirst = null;
     public IntBuffer piCount = null;
+    /** Index of this manager's first command in the frame's indirect draw list. */
+    public int indirectBase;
 
     public GPUMemoryManager(int managerIndex, int pass, int drawMode, int verticesPerPolygon) throws Exception {
         this.bufferSizeBytes = BUFFER_SIZE_BYTES[pass];
@@ -154,6 +157,9 @@ public class GPUMemoryManager {
         var movedBytes = 0L;
         var timesReachedEnd = 0;
         var checksLeft = sentMeshes.size();
+        // Meshes that sit next to each other all slide down by the same amount: one copy for all of them. Each copy
+        // into a buffer that draws read makes some drivers (AMD) wait for the GPU in between.
+        long runSource = 0, runTarget = 0, runBytes = 0;
 
         while ((!full && moved < 32 && movedBytes < GC_MAX_BYTES && checksLeft > 0) || full && timesReachedEnd < 2 && !sentMeshes.isEmpty()) {
             checksLeft--;
@@ -167,8 +173,18 @@ public class GPUMemoryManager {
             if (mesh.gpuStatus == GPUStatus.SENT) {
                 var offset = nextMesh == 0 ? 0 : sentMeshes.get(nextMesh - 1).getEnd();
                 if (mesh.offset != offset) {
-                    movedBytes += mesh.bufferSize();
-                    moveMeshInVBO(mesh, offset);
+                    long size = mesh.bufferSize();
+                    movedBytes += size;
+                    if (runBytes > 0 && mesh.offset == runSource + runBytes && offset == runTarget + runBytes) {
+                        runBytes += size;
+                    } else {
+                        // Moves only go down, in order: the previous run's source is copied before anything lands on it.
+                        moveBytesInVBO(runSource, runTarget, runBytes);
+                        runSource = mesh.offset;
+                        runTarget = offset;
+                        runBytes = size;
+                    }
+                    setMeshOffset(mesh, offset);
                     moved++;
                 }
             } else if (mesh.gpuStatus == GPUStatus.PENDING_DELETE) {
@@ -178,6 +194,7 @@ public class GPUMemoryManager {
                     nextMesh--;
             }
         }
+        moveBytesInVBO(runSource, runTarget, runBytes);
     }
 
     public List<String> debugText() {
@@ -258,8 +275,7 @@ public class GPUMemoryManager {
         piCount = refreshIntBuffer(piCount, BufferUtils.createByteBuffer(indexSize * verticesPerPolygon).asIntBuffer());
     }
 
-    private void moveMeshInVBO(Mesh mesh, long newOffset) {
-        moveBytesInVBO(mesh.offset, newOffset, mesh.bufferSize());
+    private void setMeshOffset(Mesh mesh, long newOffset) {
         mesh.iFirst = (int) (newOffset / Neodymium.renderer.getStride());
         mesh.offset = newOffset;
     }
@@ -332,7 +348,11 @@ public class GPUMemoryManager {
             throw new Exception("Failed to create new VBO");
 
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, sizeBytes, GL_DYNAMIC_DRAW);
+        // Only GPU copies write it: video memory, not memory the CPU can map (see GLCaps).
+        if (GLCaps.bufferStorage)
+            GLCaps.storage(GL_ARRAY_BUFFER, sizeBytes, StagingUpload.targetStorageFlags());
+        else
+            glBufferData(GL_ARRAY_BUFFER, sizeBytes, GL_STATIC_DRAW);
         glBindBuffer(GL_ARRAY_BUFFER, GL_ZERO);
 
         if (checkGLError()) {
@@ -369,12 +389,14 @@ public class GPUMemoryManager {
         if (copyBufferSize >= requiredSizeBytes)
             return;
 
-        if (copyBuffer == GL_ZERO)
-            copyBuffer = glGenBuffers();
+        // Immutable storage can't be resized: a bigger one is a new buffer (queued copies keep the old one alive).
+        if (copyBuffer != GL_ZERO)
+            glDeleteBuffers(copyBuffer);
+        copyBuffer = glGenBuffers();
         copyBufferSize = next16Megabyte(requiredSizeBytes);
 
         glBindBuffer(GL_COPY_WRITE_BUFFER, copyBuffer);
-        glBufferData(GL_COPY_WRITE_BUFFER, copyBufferSize, GL_DYNAMIC_COPY);
+        GLCaps.allocateGpuOnly(GL_COPY_WRITE_BUFFER, copyBufferSize, GL_STATIC_COPY);
         glBindBuffer(GL_COPY_WRITE_BUFFER, GL_ZERO);
     }
 

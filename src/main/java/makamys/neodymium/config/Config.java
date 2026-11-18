@@ -82,6 +82,8 @@ public class Config extends BTWAddon {
     public static int lodGpuMemoryMb = 0;
     public static volatile int lodThreads = 0;
     public static int lodLoadingSpeed = 1;
+    public static boolean indirectDraw = true;
+    public static boolean bufferStorage = true;
 
     private static AddonConfig addonConfig;
 
@@ -156,6 +158,8 @@ public class Config extends BTWAddon {
         config.registerBoolean("showDebugInfo", true, "Set this to false to stop showing the debug info in the F3 overlay.");
         config.registerBoolean("wireframe", false, "");
         config.registerBoolean("enableVanillaChunkMeshes", false, "Enable building of vanilla chunk meshes. Makes it possible to switch to the vanilla renderer on the fly, at the cost of reducing chunk update performance.");
+        config.registerBoolean("indirectDraw", true, "Draw chunks and LOD terrain with indirect multi-draw (OpenGL 4.3) when available. Cuts driver overhead, which is high on AMD. Disable if terrain is missing or flickers. Requires reloading the world.");
+        config.registerBoolean("bufferStorage", true, "Use immutable buffer storage and persistently mapped upload buffers (OpenGL 4.4) when available, so terrain stays in video memory. Disable if terrain looks corrupted. Requires reloading the world.");
         config.registerBoolean("parallelMeshBuilding", false, "Build chunk meshes in parallel on multiple threads. Significantly improves chunk rebuild performance but may cause issues on some systems. Experimental feature.");
         config.registerBoolean("lodEnabled", true, "Render simplified level-of-detail terrain beyond the normal render distance.");
         config.registerInt("lodDistance", 256, 16, 16384, "How far LOD terrain is rendered, in chunks (256 = 4096 blocks).");
@@ -192,6 +196,8 @@ public class Config extends BTWAddon {
         wireframe = config.getBoolean("wireframe");
         enableVanillaChunkMeshes = config.getBoolean("enableVanillaChunkMeshes");
         parallelMeshBuilding = config.getBoolean("parallelMeshBuilding");
+        indirectDraw = config.getBoolean("indirectDraw");
+        bufferStorage = config.getBoolean("bufferStorage");
         lodEnabled = config.getBoolean("lodEnabled");
         lodDistance = config.getInt("lodDistance");
         lodQuality = config.getInt("lodQuality");

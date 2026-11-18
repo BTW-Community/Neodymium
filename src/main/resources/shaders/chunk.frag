@@ -14,11 +14,11 @@ in vec3 UPos;
 in float PlayerLight;
 #endif
 in vec4 Color;
-in vec4 Viewport;
 //in mat4 ProjInv;
-in vec4 FogColor;
-in vec2 FogStartEnd;
 in float FogFactor;
+
+// A uniform, not a per-vertex output: every output costs attribute export and interpolation per vertex.
+uniform vec4 fogColor;
 
 #ifdef DYN_LIGHTS
 uniform DYN_LIGHTS_DATATYPE playerHandLight;
@@ -98,7 +98,7 @@ void main()
 #endif
 	
 #ifdef RENDER_FOG
-		FragColor = vec4(mix(FogColor.xyz, rasterColor.xyz, FogFactor), rasterColor.w);
+		FragColor = vec4(mix(fogColor.xyz, rasterColor.xyz, FogFactor), rasterColor.w);
 #else
 		FragColor = rasterColor;
 #endif

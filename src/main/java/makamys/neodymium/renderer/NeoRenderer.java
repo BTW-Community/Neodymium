@@ -53,6 +53,9 @@ public class NeoRenderer {
     public boolean hasIncompatibilities;
 
     private boolean fogEnabled;
+    /** GL_FOG as the game set it (fogEnabled also respects OptiFine's fog setting). */
+    private boolean fogEnabledGL;
+    private final IndirectCommands indirect = new IndirectCommands();
 
     private int[] shaderProgramsFog = {0, 0};
     private int[] shaderProgramsNoFog = {0, 0};
@@ -123,7 +126,8 @@ public class NeoRenderer {
         }
 
         var rendered = 0;
-        if (shouldRender) {
+        // BTW also renders passes that never have chunk geometry (4, 5): no need to read the GL state for those.
+        if (shouldRender && (opaquePass || memMap.containsKey(renderPass))) {
             updateGLValues();
             if (opaquePass) {
                 updateEyePos(alpha);
@@ -139,7 +143,8 @@ public class NeoRenderer {
 
             if (opaquePass && !isShadowPass && !Compat.isOptiFineShadersEnabled()) {
                 LodProf.gpuMark(LodProf.M_LOD_START);
-                LodManager.render(modelView, projBuf, eyePosX, eyePosY, eyePosZ);
+                LodManager.render(modelView, projBuf, eyePosX, eyePosY, eyePosZ, fogColorBuf, fogStartEnd.get(0),
+                        fogStartEnd.get(1), fogMode, fogDensity, fogEnabledGL);
                 LodProf.gpuMark(LodProf.M_LOD_END);
             }
 
@@ -336,6 +341,12 @@ public class NeoRenderer {
         }
         if (lodActive)
             LodManager.endFrameMask();
+        if (GLCaps.indirectDraw) {
+            indirect.begin();
+            for (var mem : mems)
+                mem.indirectBase = indirect.append(mem.piFirst, mem.piCount);
+            indirect.upload();
+        }
     }
 
     private boolean shouldRenderMesh(Mesh mesh) {
@@ -508,6 +519,7 @@ public class NeoRenderer {
         er.enableLightmap(alpha);
 
         var rendered = 0;
+        boolean useIndirect = GLCaps.indirectDraw && indirect.bind();
         for (var mem: mems) {
             glBindVertexArray(mem.VAO);
             int oldLimit = mem.piFirst.limit();
@@ -515,7 +527,10 @@ public class NeoRenderer {
             int order = pass == 0 ? 1 : -1;
             for (int regionI = order == 1 ? 0 : loadedRegionsList.size() - 1; regionI >= 0 && regionI < loadedRegionsList.size(); regionI += order) {
                 NeoRegion.RenderData region = loadedRegionsList.get(regionI).getRenderData(mem);
-                rendered += region.batchLimit - region.batchFirst;
+                int draws = region.batchLimit - region.batchFirst;
+                if (draws <= 0)
+                    continue;
+                rendered += draws;
                 Util.setPositionAndLimit(mem.piFirst, region.batchFirst, region.batchLimit);
                 Util.setPositionAndLimit(mem.piCount, region.batchFirst, region.batchLimit);
 
@@ -532,7 +547,10 @@ public class NeoRenderer {
                     glUniform3f(u_renderOffset, (float) (region.originX - camBlockX), (float) (region.originY - camBlockY), (float) (region.originZ - camBlockZ));
                 }
 
-                glMultiDrawArrays(mem.drawMode, mem.piFirst, mem.piCount);
+                if (useIndirect)
+                    indirect.draw(mem.drawMode, mem.indirectBase + region.batchFirst, draws);
+                else
+                    glMultiDrawArrays(mem.drawMode, mem.piFirst, mem.piCount);
 
                 if (Compat.isOptiFineShadersEnabled())
                     GL11.glPopMatrix();
@@ -540,6 +558,9 @@ public class NeoRenderer {
             Util.setPositionAndLimit(mem.piFirst, 0, oldLimit);
             Util.setPositionAndLimit(mem.piCount, 0, oldLimit);
         }
+
+        if (useIndirect)
+            indirect.unbind();
 
         if (isWireframeEnabled()) {
             GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
@@ -604,7 +625,8 @@ public class NeoRenderer {
 
         fogStartEnd.flip();
 
-        fogEnabled = GL11.glIsEnabled(GL11.GL_FOG) && !OFUtil.isFogOff();
+        fogEnabledGL = GL11.glIsEnabled(GL11.GL_FOG);
+        fogEnabled = fogEnabledGL && !OFUtil.isFogOff();
         fogMode = glGetInteger(GL_FOG_MODE);
         fogDensity = glGetFloat(GL_FOG_DENSITY);
     }
@@ -673,6 +695,7 @@ public class NeoRenderer {
      */
     public boolean init() {
         Compat.updateOptiFineShadersState();
+        GLCaps.init();
 
         attributes = new AttributeSet();
 
@@ -783,6 +806,7 @@ public class NeoRenderer {
     public void destroy() {
         if (!hasInited) return;
 
+        indirect.destroy();
         StagingUpload.destroy();
         glDeleteProgram(shaderProgramsFog[0]);
         glDeleteProgram(shaderProgramsFog[1]);
@@ -973,6 +997,8 @@ public class NeoRenderer {
                         + (statusCommand ? EnumChatFormatting.LIGHT_PURPLE : "")
                         + "Neodymium " + VERSION
         );
+        text.add("GPU: " + GLCaps.renderer);
+        text.add("GL " + GLCaps.version + " (" + GLCaps.describe() + ")");
         text.addAll(Arrays.asList(
                 "Meshes: " + ChunkMesh.instances.get() + " (" + ChunkMesh.usedRAM.get() / 1024 / 1024 + "MB)",
                 "Rendered: " + renderedMeshesRender + " (" + renderedPolygonsRender / 1000 + "KQ)"

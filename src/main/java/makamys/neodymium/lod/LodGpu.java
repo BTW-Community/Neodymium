@@ -1,8 +1,11 @@
 package makamys.neodymium.lod;
 
 import makamys.neodymium.config.Config;
+import makamys.neodymium.util.GLCaps;
+import makamys.neodymium.util.IndirectCommands;
 import makamys.neodymium.util.StagingUpload;
 import makamys.neodymium.util.Util;
+import net.minecraft.src.Minecraft;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.opengl.GLContext;
@@ -56,7 +59,9 @@ public final class LodGpu {
 
     private final List<Page> pages = new ArrayList<>();
 
-    private int maskTex;
+    /** Written in turn: a changed mask never goes into a texture that queued frames still sample. */
+    private final int[] maskTexs = new int[3];
+    private int maskCurrent;
     final byte[] mask = new byte[MASK_SIZE * MASK_SIZE];
     boolean maskDirty = true;
     private final ByteBuffer maskBuf = BufferUtils.createByteBuffer(MASK_SIZE * MASK_SIZE);
@@ -64,6 +69,7 @@ public final class LodGpu {
     private ByteBuffer staging = BufferUtils.createByteBuffer(256 * 1024);
     private IntBuffer firsts = BufferUtils.createIntBuffer(4096);
     private IntBuffer counts = BufferUtils.createIntBuffer(4096);
+    private final IndirectCommands indirect = new IndirectCommands();
     private int[] pageStart = new int[0], pagePos = new int[0];
     private final FloatBuffer projBuf = BufferUtils.createFloatBuffer(16);
     private final FloatBuffer lightBuf = BufferUtils.createFloatBuffer(48);
@@ -116,17 +122,20 @@ public final class LodGpu {
             queries[1] = glGenQueries();
         }
 
-        maskTex = glGenTextures();
         int prev = glGetInteger(GL_TEXTURE_BINDING_2D);
-        glBindTexture(GL_TEXTURE_2D, maskTex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, MASK_SIZE, MASK_SIZE, 0, GL_RED, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        for (int i = 0; i < maskTexs.length; i++) {
+            maskTexs[i] = glGenTextures();
+            glBindTexture(GL_TEXTURE_2D, maskTexs[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, MASK_SIZE, MASK_SIZE, 0, GL_RED, GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        }
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glBindTexture(GL_TEXTURE_2D, prev);
+        maskCurrent = 0;
         maskDirty = true;
         return true;
     }
@@ -167,7 +176,11 @@ public final class LodGpu {
         p.vbo = glGenBuffers();
         while (glGetError() != GL_NO_ERROR) ; // only this allocation's error counts below
         glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
-        glBufferData(GL_ARRAY_BUFFER, (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES, GL_DYNAMIC_DRAW);
+        // Only GPU copies write it: video memory, not memory the CPU can map (see GLCaps).
+        if (GLCaps.bufferStorage)
+            GLCaps.storage(GL_ARRAY_BUFFER, (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES, StagingUpload.targetStorageFlags());
+        else
+            glBufferData(GL_ARRAY_BUFFER, (long) PAGE_VERTICES * LodMesher.VERTEX_BYTES, GL_STATIC_DRAW);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         if (glGetError() == GL_OUT_OF_MEMORY) {
             glDeleteBuffers(p.vbo);
@@ -244,8 +257,12 @@ public final class LodGpu {
         }
         pages.clear();
         pendingFree.clear();
-        if (maskTex != 0)
-            glDeleteTextures(maskTex);
+        indirect.destroy();
+        for (int i = 0; i < maskTexs.length; i++) {
+            if (maskTexs[i] != 0)
+                glDeleteTextures(maskTexs[i]);
+            maskTexs[i] = 0;
+        }
         if (iconTex != 0)
             glDeleteTextures(iconTex);
         iconTex = 0;
@@ -254,7 +271,7 @@ public final class LodGpu {
             glDeleteQueries(queries[0]);
             glDeleteQueries(queries[1]);
         }
-        program = maskTex = 0;
+        program = 0;
     }
 
     public long usedBytes() {
@@ -416,10 +433,47 @@ public final class LodGpu {
         glActiveTexture(GL_TEXTURE0);
         int prevAtlas = glGetInteger(GL_TEXTURE_BINDING_2D);
         int q = queryIndex;
-        if (timerSupported && queryIssued[q] && glGetQueryObjecti(queries[q], GL_QUERY_RESULT_AVAILABLE) != 0) {
+        // Only for the F3 screen: timer queries make some drivers drain the GPU, and asking for the result flushes.
+        boolean timed = timerSupported && (LodProf.ENABLED || Minecraft.getMinecraft().gameSettings.debugScreenState != 0);
+        if (timed && queryIssued[q] && glGetQueryObjecti(queries[q], GL_QUERY_RESULT_AVAILABLE) != 0) {
             long ns = GL33.glGetQueryObjecti64(queries[q], GL_QUERY_RESULT);
             gpuMicros = gpuMicros == 0 ? ns / 1000.0 : gpuMicros * 0.95 + ns / 1000.0 * 0.05;
             queryIssued[q] = false;
+        }
+
+        int np = pages.size();
+        if (pageStart.length < np + 1)
+            pageStart = new int[np + 1];
+        Arrays.fill(pageStart, 0, np + 1, 0);
+        for (int k = 0; k < nSlots; k++) {
+            int p = slotPage[slots[k]];
+            if (p < np)
+                pageStart[p + 1]++;
+        }
+        for (int pi = 0; pi < np; pi++)
+            pageStart[pi + 1] += pageStart[pi];
+        firsts.clear();
+        counts.clear();
+        if (pagePos.length < np)
+            pagePos = new int[np];
+        System.arraycopy(pageStart, 0, pagePos, 0, np);
+        for (int k = 0; k < nSlots; k++) {
+            int s = slots[k], p = slotPage[s];
+            if (p < np) {
+                int at = pagePos[p]++;
+                firsts.put(at, slotFirst[s]);
+                counts.put(at, slotCount[s]);
+            }
+        }
+        boolean useIndirect = GLCaps.indirectDraw;
+        if (useIndirect) {
+            firsts.limit(pageStart[np]).position(0);
+            counts.limit(pageStart[np]).position(0);
+            indirect.begin();
+            indirect.append(firsts, counts);
+            indirect.upload();
+            firsts.limit(firsts.capacity()).position(0);
+            counts.limit(counts.capacity()).position(0);
         }
         StagingUpload.flush();
 
@@ -457,8 +511,9 @@ public final class LodGpu {
         glUniform1f(uRealFar, realFar);
 
         glActiveTexture(GL_TEXTURE0 + 7);
-        glBindTexture(GL_TEXTURE_2D, maskTex);
         if (maskDirty) {
+            maskCurrent = (maskCurrent + 1) % maskTexs.length;
+            glBindTexture(GL_TEXTURE_2D, maskTexs[maskCurrent]);
             maskBuf.clear();
             maskBuf.put(mask);
             maskBuf.flip();
@@ -466,9 +521,11 @@ public final class LodGpu {
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, MASK_SIZE, MASK_SIZE, GL_RED, GL_UNSIGNED_BYTE, maskBuf);
             glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
             maskDirty = false;
+        } else {
+            glBindTexture(GL_TEXTURE_2D, maskTexs[maskCurrent]);
         }
 
-        if (timerSupported && !queryIssued[q])
+        if (timed && !queryIssued[q])
             glBeginQuery(GL_TIME_ELAPSED, queries[q]);
         updateIconTable();
         glUniform1i(uAtlas, 0);
@@ -478,43 +535,26 @@ public final class LodGpu {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, LodColors.atlasTexture());
 
-        int np = pages.size();
-        if (pageStart.length < np + 1)
-            pageStart = new int[np + 1];
-        Arrays.fill(pageStart, 0, np + 1, 0);
-        for (int k = 0; k < nSlots; k++) {
-            int p = slotPage[slots[k]];
-            if (p < np)
-                pageStart[p + 1]++;
-        }
-        for (int pi = 0; pi < np; pi++)
-            pageStart[pi + 1] += pageStart[pi];
-        firsts.clear();
-        counts.clear();
-        if (pagePos.length < np)
-            pagePos = new int[np];
-        System.arraycopy(pageStart, 0, pagePos, 0, np);
-        for (int k = 0; k < nSlots; k++) {
-            int s = slots[k], p = slotPage[s];
-            if (p < np) {
-                int at = pagePos[p]++;
-                firsts.put(at, slotFirst[s]);
-                counts.put(at, slotCount[s]);
-            }
-        }
+        useIndirect = useIndirect && indirect.bind();
         for (int pi = 0; pi < np; pi++) {
             int from = pageStart[pi], to = pageStart[pi + 1];
             if (from == to)
                 continue;
-            firsts.limit(to).position(from);
-            counts.limit(to).position(from);
             glBindVertexArray(pages.get(pi).vao);
-            glMultiDrawArrays(GL_TRIANGLES, firsts, counts);
-            firsts.limit(firsts.capacity());
-            counts.limit(counts.capacity());
+            if (useIndirect) {
+                indirect.draw(GL_TRIANGLES, from, to - from);
+            } else {
+                firsts.limit(to).position(from);
+                counts.limit(to).position(from);
+                glMultiDrawArrays(GL_TRIANGLES, firsts, counts);
+                firsts.limit(firsts.capacity());
+                counts.limit(counts.capacity());
+            }
         }
         glBindVertexArray(0);
-        if (timerSupported && !queryIssued[q]) {
+        if (useIndirect)
+            indirect.unbind();
+        if (timed && !queryIssued[q]) {
             glEndQuery(GL_TIME_ELAPSED);
             queryIssued[q] = true;
         }

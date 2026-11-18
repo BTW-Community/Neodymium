@@ -251,29 +251,45 @@ public class ChunkMesh extends Mesh {
         }
         
         int renderedMeshes = 0;
-        
-        int startIndex = -1;
-        for(int i = 0; i < NORMAL_ORDER.length + 1; i++) {
-            if(i < subMeshStart.length && subMeshStart[i] == -1) continue;
-            
-            PolygonNormal normal = i < NORMAL_ORDER.length ? NORMAL_ORDER[i] : null;
-            boolean isVisible = normal != null && isNormalVisible(normal, cameraXDiv, cameraYDiv, cameraZDiv, pass);
-            
-            if(isVisible && startIndex == -1) {
-                startIndex = subMeshStart[POLYGON_NORMAL_TO_NORMAL_ORDER[normal.ordinal()]];
-            } else if(!isVisible && startIndex != -1) {
-                int endIndex = i < subMeshStart.length ? subMeshStart[i] : polygonCount;
-                
-                piFirst.put(iFirst + (startIndex*verticesPerPolygon));
-                piCount.put((endIndex - startIndex)*verticesPerPolygon);
-                renderedMeshes++;
-                
-                startIndex = -1;
+
+        // Small hidden gaps between visible direction buckets are drawn along (backface-culled) instead of
+        // splitting the draw: extra draws cost far more than a few vertices, especially on AMD.
+        int runStart = -1, runEnd = -1;
+        for(int i = 0; i < NORMAL_ORDER.length; i++) {
+            int start = subMeshStart[i];
+            if(start == -1) continue;
+            int end = polygonCount;
+            for(int j = i + 1; j < NORMAL_ORDER.length; j++) {
+                if(subMeshStart[j] != -1) {
+                    end = subMeshStart[j];
+                    break;
+                }
+            }
+            if(!isNormalVisible(NORMAL_ORDER[i], cameraXDiv, cameraYDiv, cameraZDiv, pass)) continue;
+
+            if(runStart != -1 && start - runEnd <= MAX_SKIPPED_POLYGONS_DRAWN) {
+                runEnd = end;
+            } else {
+                if(runStart != -1) {
+                    piFirst.put(iFirst + (runStart*verticesPerPolygon));
+                    piCount.put((runEnd - runStart)*verticesPerPolygon);
+                    renderedMeshes++;
+                }
+                runStart = start;
+                runEnd = end;
             }
         }
-        
+        if(runStart != -1) {
+            piFirst.put(iFirst + (runStart*verticesPerPolygon));
+            piCount.put((runEnd - runStart)*verticesPerPolygon);
+            renderedMeshes++;
+        }
+
         return renderedMeshes;
     }
+
+    /** Hidden polygons (triangles) between two visible ranges that are drawn along rather than split into two draws. */
+    private static final int MAX_SKIPPED_POLYGONS_DRAWN = 64;
     
     private boolean isNormalVisible(PolygonNormal normal, int interpXDiv, int interpYDiv, int interpZDiv, int pass) {
         switch(normal) {

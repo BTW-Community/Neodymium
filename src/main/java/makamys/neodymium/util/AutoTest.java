@@ -133,6 +133,10 @@ public class AutoTest {
                         Config.enabled = false;
                     if (System.getProperty("neodymium.autotest.cullFaces") != null)
                         Config.cullFaces = Boolean.getBoolean("neodymium.autotest.cullFaces");
+                    if (System.getProperty("neodymium.autotest.indirectDraw") != null)
+                        Config.indirectDraw = Boolean.getBoolean("neodymium.autotest.indirectDraw");
+                    if (System.getProperty("neodymium.autotest.bufferStorage") != null)
+                        Config.bufferStorage = Boolean.getBoolean("neodymium.autotest.bufferStorage");
                     if (Integer.getInteger("neodymium.autotest.lodDistance") != null)
                         Config.lodDistance = Integer.getInteger("neodymium.autotest.lodDistance");
                     mc.gameSettings.pauseOnLostFocus = false;

@@ -72,7 +72,6 @@ public final class LodManager {
     private long lastFogNanos;
     private final FrustumHelper frustum = new FrustumHelper();
     private final Matrix4f mvMat = new Matrix4f(), projMat = new Matrix4f(), mvpMat = new Matrix4f();
-    private final FloatBuffer fogColorBuf = BufferUtils.createFloatBuffer(16);
     private final float[] fogColor = new float[4];
     private final int[] skyLightmap = new int[16];
 
@@ -479,13 +478,36 @@ public final class LodManager {
             m.reselect = true;
     }
 
+    // What the running setupFog call has set (EntityRendererLodMixin): adjustFog needn't read it back from GL.
+    private static int setFogMode = -1;
+    private static float setFogStart = Float.NaN, setFogEnd = Float.NaN;
+
+    public static void beginFogSetup() {
+        setFogMode = -1;
+        setFogStart = setFogEnd = Float.NaN;
+    }
+
+    public static void noteFogi(int pname, int value) {
+        if (pname == GL11.GL_FOG_MODE)
+            setFogMode = value;
+    }
+
+    public static void noteFogf(int pname, float value) {
+        if (pname == GL11.GL_FOG_START)
+            setFogStart = value;
+        else if (pname == GL11.GL_FOG_END)
+            setFogEnd = value;
+    }
+
     public static void adjustFog(int fogType, float farPlaneDistance) {
         LodManager m = instance;
         if (m == null || !Config.lodEnabled || fogType < 0)
             return;
-        if (GL11.glGetInteger(GL11.GL_FOG_MODE) != GL11.GL_LINEAR)
+        int mode = setFogMode != -1 ? setFogMode : GL11.glGetInteger(GL11.GL_FOG_MODE);
+        if (mode != GL11.GL_LINEAR)
             return;
-        float start = GL11.glGetFloat(GL11.GL_FOG_START), end = GL11.glGetFloat(GL11.GL_FOG_END);
+        float start = !Float.isNaN(setFogStart) ? setFogStart : GL11.glGetFloat(GL11.GL_FOG_START);
+        float end = !Float.isNaN(setFogEnd) ? setFogEnd : GL11.glGetFloat(GL11.GL_FOG_END);
         if (end < farPlaneDistance * 0.9f)
             return; // special fog (water, lava, blindness, ...)
         float newStart = start, newEnd = end;
@@ -1459,18 +1481,20 @@ public final class LodManager {
         }
     }
 
-    /** Called before pass 0, with the game's rotation-only model-view. */
-    public static void render(FloatBuffer modelView, FloatBuffer gameProj, double eyeX, double eyeY, double eyeZ) {
+    /** Called before pass 0, with the game's rotation-only model-view and the fog state NeoRenderer just read. */
+    public static void render(FloatBuffer modelView, FloatBuffer gameProj, double eyeX, double eyeY, double eyeZ,
+                              FloatBuffer fogColor, float fogStart, float fogEnd, int fogMode, float fogDensity, boolean fogOn) {
         LodManager m = instance;
         if (m == null || !Config.lodEnabled || m.frameDrawn)
             return;
         long t0 = System.nanoTime();
-        m.renderImpl(modelView, gameProj, eyeX, eyeY, eyeZ);
+        m.renderImpl(modelView, gameProj, eyeX, eyeY, eyeZ, fogColor, fogStart, fogEnd, fogMode, fogDensity, fogOn);
         LodProf.end(LodProf.RENDER, t0);
         m.statRenderMicros = m.statRenderMicros * 0.95 + (System.nanoTime() - t0) / 1000.0 * 0.05;
     }
 
-    private void renderImpl(FloatBuffer modelView, FloatBuffer gameProj, double eyeX, double eyeY, double eyeZ) {
+    private void renderImpl(FloatBuffer modelView, FloatBuffer gameProj, double eyeX, double eyeY, double eyeZ,
+                            FloatBuffer fogColorIn, float fogStart, float fogEndGl, int fogMode, float fogDensity, boolean fogOn) {
         if (frameDrawn)
             return;
         frameDrawn = true;
@@ -1551,16 +1575,10 @@ public final class LodManager {
         statDrawnTiles = nVisible;
         LodProf.end(LodProf.PRE_TILES, pt);
 
+        // Reading GL state back makes threaded drivers wait for all queued work: NeoRenderer has it already.
         pt = LodProf.start();
-        fogColorBuf.clear();
-        GL11.glGetFloat(GL11.GL_FOG_COLOR, fogColorBuf);
         for (int i = 0; i < 4; i++)
-            fogColor[i] = fogColorBuf.get(i);
-        float fogStart = GL11.glGetFloat(GL11.GL_FOG_START);
-        float fogEndGl = GL11.glGetFloat(GL11.GL_FOG_END);
-        int fogMode = GL11.glGetInteger(GL11.GL_FOG_MODE);
-        float fogDensity = GL11.glGetFloat(GL11.GL_FOG_DENSITY);
-        boolean fogOn = GL11.glIsEnabled(GL11.GL_FOG);
+            fogColor[i] = fogColorIn.get(i);
         LodProf.end(LodProf.PRE_GL, pt);
 
         try {

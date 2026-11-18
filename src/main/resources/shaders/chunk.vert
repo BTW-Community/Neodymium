@@ -14,8 +14,6 @@ layout (location = ATTRIB_COLOR) in vec4 aColor;
 uniform mat4 modelView;
 uniform mat4 proj;
 //uniform mat4 projInv;
-uniform vec4 viewport;
-uniform vec4 fogColor;
 uniform vec2 fogStartEnd;
 uniform int fogMode;
 uniform float fogDensity;
@@ -37,17 +35,15 @@ out vec2 BTexCoord;
 out vec3 UPos;
 #endif
 out vec4 Color;
-out vec4 Viewport;
 //out mat4 ProjInv;
-out vec4 FogColor;
-out vec2 FogStartEnd;
 out float FogFactor; // -1 means: disable fog
 
 void main()
 {
     vec3 regionPos = aPos + renderOffset;
     vec4 untransformedPos = vec4(regionPos - cameraFrac + vec3(0.0, 0.12, 0.0), 1.0);
-    gl_Position = proj * modelView * untransformedPos;
+    // Two matrix-vector products: (proj * modelView) would be a matrix product per vertex.
+    gl_Position = proj * (modelView * untransformedPos);
 	TexCoord = aTexCoord;
 #ifdef RPLE
 	BTexCoordR = aBTexCoordR;
@@ -61,9 +57,7 @@ void main()
 #endif
 	Color = aColor;
 
-	Viewport = viewport;
 	//ProjInv = projInv;
-	FogColor = fogColor;
 
 	if(fogStartEnd.x >= 0.0 && fogStartEnd.y >= 0.0){
 		float s = fogStartEnd.x;
@@ -79,5 +73,4 @@ void main()
 	} else {
 		FogFactor = -1.0;
 	}
-	FogStartEnd = fogStartEnd;
 }
