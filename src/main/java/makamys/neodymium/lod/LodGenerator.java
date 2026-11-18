@@ -48,9 +48,10 @@ public final class LodGenerator {
     public static int workerCount() {
         if (AutoTest.ENABLED && Integer.getInteger("neodymium.autotest.genThreads") != null)
             return Integer.getInteger("neodymium.autotest.genThreads");
-        if (Config.lodThreads > 0)
-            return Config.lodThreads;
-        return autoWorkerCount();
+        int n = Config.lodThreads > 0 ? Config.lodThreads : autoWorkerCount();
+        if (LodManager.isTurbo()) // all but one core: the lowest priority leaves the main thread its share
+            n = Math.max(n, Runtime.getRuntime().availableProcessors() - 1);
+        return n;
     }
 
     public static int autoWorkerCount() {
@@ -94,39 +95,54 @@ public final class LodGenerator {
             } catch (InterruptedException e) {
                 return;
             }
-            long[] req = queue.poll();
-            if (req == null)
-                continue;
-            queued.decrementAndGet();
-            LodManager t = target;
-            WorldServer world = workerWorld;
-            int currentEpoch = epoch;
-            if (t == null || world == null || (int) req[1] != currentEpoch) {
-                if (world == null && t != null && (int) req[1] == currentEpoch) {
-                    queued.incrementAndGet();
-                    queue.add(req);
-                }
-                continue;
-            }
-            int cx = LodMath.chunkKeyX(req[0]), cz = LodMath.chunkKeyZ(req[0]);
-            long t0 = System.nanoTime();
-            LodSample s;
-            try {
-                if (w.world != world) {
-                    w.world = world;
-                    w.biomes = new WorldChunkManager(world.getSeed(), world.getWorldInfo().getTerrainType());
-                    w.gen = new ChunkProviderGenerate(world, world.getSeed(), false);
-                    ((LodBiomeSource) w.gen).nd$setBiomeSource(w.biomes);
-                }
-                s = generateFast(w.gen, w.biomes, cx, cz, w.blocks, w.metas, w.biomeIds, w);
-            } catch (Throwable e) {
-                e.printStackTrace();
-                s = null;
-            }
-            generationNanos.addAndGet(System.nanoTime() - t0);
-            generated.incrementAndGet();
-            t.offerSample(s, req[0], currentEpoch);
+            generateOne(w);
         }
+    }
+
+    /** Client thread only: its own generator state. */
+    private static final Worker callerWorker = new Worker();
+
+    /** Turbo: the calling (client) thread generates queued chunks as well, until the deadline. */
+    static void helpGenerate(long deadline) {
+        if (workerWorld == null)
+            return; // generated in server ticks: not thread-safe to do here
+        while (System.nanoTime() < deadline && available.tryAcquire())
+            generateOne(callerWorker);
+    }
+
+    private static void generateOne(Worker w) {
+        long[] req = queue.poll();
+        if (req == null)
+            return;
+        queued.decrementAndGet();
+        LodManager t = target;
+        WorldServer world = workerWorld;
+        int currentEpoch = epoch;
+        if (t == null || world == null || (int) req[1] != currentEpoch) {
+            if (world == null && t != null && (int) req[1] == currentEpoch) {
+                queued.incrementAndGet();
+                queue.add(req);
+            }
+            return;
+        }
+        int cx = LodMath.chunkKeyX(req[0]), cz = LodMath.chunkKeyZ(req[0]);
+        long t0 = System.nanoTime();
+        LodSample s;
+        try {
+            if (w.world != world) {
+                w.world = world;
+                w.biomes = new WorldChunkManager(world.getSeed(), world.getWorldInfo().getTerrainType());
+                w.gen = new ChunkProviderGenerate(world, world.getSeed(), false);
+                ((LodBiomeSource) w.gen).nd$setBiomeSource(w.biomes);
+            }
+            s = generateFast(w.gen, w.biomes, cx, cz, w.blocks, w.metas, w.biomeIds, w);
+        } catch (Throwable e) {
+            e.printStackTrace();
+            s = null;
+        }
+        generationNanos.addAndGet(System.nanoTime() - t0);
+        generated.incrementAndGet();
+        t.offerSample(s, req[0], currentEpoch);
     }
 
     private static LodSample generateFast(ChunkProviderGenerate gen, WorldChunkManager biomes, int cx, int cz, short[] blocks,
@@ -201,7 +217,8 @@ public final class LodGenerator {
         long start = System.nanoTime();
         // Idle part of the tick only: keep it under ~35 ms (over 50 ms the server falls behind).
         long idle = 35_000_000L - (start - tickStartNanos);
-        long budget = Math.min(Math.max(0, Config.lodGenBudgetMs) * 1_000_000L, Math.max(1_000_000L, idle));
+        long budget = LodManager.isTurbo() ? Math.max(1_000_000L, idle)
+                : Math.min(Math.max(0, Config.lodGenBudgetMs) * 1_000_000L, Math.max(1_000_000L, idle));
         int currentEpoch = epoch;
         long[] req;
         while (System.nanoTime() - start + (long) avgChunkNanos < budget && (req = queue.poll()) != null) {

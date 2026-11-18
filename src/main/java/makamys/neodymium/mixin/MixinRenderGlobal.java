@@ -19,6 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import makamys.neodymium.Compat;
 import makamys.neodymium.Neodymium;
 
+import java.util.List;
+
 /** Blocks vanilla chunk rendering while NeoRenderer is active. */
 @Mixin(RenderGlobal.class)
 public abstract class MixinRenderGlobal {
@@ -34,6 +36,8 @@ public abstract class MixinRenderGlobal {
     private int renderChunksWide, renderChunksTall, renderChunksDeep;
     @Shadow
     int frustumCheckOffset;
+    @Shadow
+    private List worldRenderersToUpdate;
 
     /** Per column of renderers (grid x, z): the bounds of all of them, 6 values each */
     @Unique
@@ -183,7 +187,10 @@ public abstract class MixinRenderGlobal {
     public void speedUpChunkUpdatesForDebug(EntityLivingBase entity, boolean flag, CallbackInfoReturnable<Boolean> cir) {
         if(Neodymium.isActive() && !nd$isInsideUpdateRenderers) {
             nd$isInsideUpdateRenderers = true;
-            for(int i = 0; i < Neodymium.renderer.rendererSpeedup; i++) {
+            // At most ~20 ms of the frame: unbounded, frames took so long that the LOD terrain hardly progressed.
+            long deadline = System.nanoTime() + 20_000_000L;
+            for(int i = 0; i < Neodymium.renderer.rendererSpeedup && !worldRenderersToUpdate.isEmpty()
+                    && (i == 0 || System.nanoTime() < deadline); i++) {
                 ((RenderGlobal)(Object)this).updateRenderers(entity, flag);
             }
             nd$isInsideUpdateRenderers = false;

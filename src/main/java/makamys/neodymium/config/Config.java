@@ -158,7 +158,7 @@ public class Config extends BTWAddon {
         config.registerBoolean("enableVanillaChunkMeshes", false, "Enable building of vanilla chunk meshes. Makes it possible to switch to the vanilla renderer on the fly, at the cost of reducing chunk update performance.");
         config.registerBoolean("parallelMeshBuilding", false, "Build chunk meshes in parallel on multiple threads. Significantly improves chunk rebuild performance but may cause issues on some systems. Experimental feature.");
         config.registerBoolean("lodEnabled", true, "Render simplified level-of-detail terrain beyond the normal render distance.");
-        config.registerInt("lodDistance", 256, 16, 2048, "How far LOD terrain is rendered, in chunks (256 = 4096 blocks).");
+        config.registerInt("lodDistance", 256, 16, 16384, "How far LOD terrain is rendered, in chunks (256 = 4096 blocks).");
         config.registerInt("lodQuality", 64, 16, 256, "LOD detail. Terrain cells are never larger than (distance / lodQuality) blocks, so detail falls off gradually with distance. Higher = more detail, more GPU and generation work.");
         config.registerBoolean("lodGenerate", true, "In singleplayer, generate LOD data for terrain that hasn't been explored yet (in the background).");
         config.registerInt("lodGenBudgetMs", 20, 0, 40, "Only for world types other than the default one, whose LOD terrain is generated on the server thread: at most this many milliseconds per server tick (only the idle part of the tick is used).");

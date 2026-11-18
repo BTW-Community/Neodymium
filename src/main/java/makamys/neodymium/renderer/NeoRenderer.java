@@ -987,7 +987,7 @@ public class NeoRenderer {
         }
         text.addAll(LodManager.debugText());
         if (rendererSpeedup > 0) {
-            text.add(EnumChatFormatting.YELLOW + "(!) Renderer speedup active");
+            text.add(EnumChatFormatting.YELLOW + "(!) Renderer speedup active (LOD turbo)");
         }
         if (hasIncompatibilities) {
             text.add(EnumChatFormatting.YELLOW + "(!) Incompatibilities");

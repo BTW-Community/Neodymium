@@ -42,7 +42,7 @@ public class GuiNeodymiumSettings extends GuiScreen {
 
     private enum Effect { LIVE, RESTART_LOD, RELOAD_RENDERER, WORKERS, GAME_RESTART }
 
-    private static final int[] LOD_DISTANCES = {16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048};
+    private static final int[] LOD_DISTANCES = {16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384};
     private static final int[] LOD_QUALITIES = {16, 24, 32, 48, 64, 96, 128, 192, 256};
     private static final int[] GPU_MEMORY = {0, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192};
     private static final int[] SORT_FREQUENCIES = {1, 2, 3, 5, 10, 20};

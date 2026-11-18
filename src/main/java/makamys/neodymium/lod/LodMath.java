@@ -4,7 +4,8 @@ package makamys.neodymium.lod;
 public final class LodMath {
     public static final int CELLS = 16;
     public static final int CELL_COUNT = CELLS * CELLS;
-    public static final int MAX_LEVEL = 9;
+    /** Tiles of up to 65536 blocks: cells stay as coarse as lodQuality allows out to the furthest lodDistance (16384 chunks). */
+    public static final int MAX_LEVEL = 12;
     public static final int REGION_SHIFT = 4;
 
     private LodMath() {}

@@ -33,6 +33,12 @@ public final class LodManager {
     private static final int MAX_MESH_OUTSTANDING = 48;
     private static final long MESH_REBUILD_MIN_MS = 750;
 
+    /** Debug "renderer speedup" (F3 + right arrow): LOD loads as fast as it can, at the frame rate's expense. */
+    private static volatile boolean turbo;
+    /** Turbo frame time aimed for (15 fps): the main thread fills it with LOD work, the background threads' too. */
+    private static final long TURBO_FRAME_NS = 66_666_666L, TURBO_UPLOAD_NS = 20_000_000L;
+    private static final int TURBO_UPLOAD_MAX_BYTES = 32 << 20;
+
     private final World world;
     private final int dimension;
     private final int epoch;
@@ -76,6 +82,8 @@ public final class LodManager {
     private long lastSelectMs, lastEvictMs, lastSaveMs, lastRequestExpiryMs;
     /** Resumable position of requestData: pass, index and cell of that tile's grid; done when pass > 4. */
     private int reqPass = 5, reqIndex, reqCell;
+    private int stallPass = -1, stallIndex;
+    private boolean stallResumed;
     private final ArrayDeque<LodStore.Region> saveQueue = new ArrayDeque<>();
     private int anchorX, anchorZ;
     private boolean frameDrawn;
@@ -96,7 +104,7 @@ public final class LodManager {
         this.canGenerate = canGenerate;
         this.store = new LodStore(this::loadRegion);
         this.ioExec = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new PriorityBlockingQueue<>(), daemon("Neodymium LOD IO"));
-        int meshThreads = Math.max(1, Math.min(3, Runtime.getRuntime().availableProcessors() / 3));
+        int meshThreads = meshThreadCount();
         this.meshExec = new ThreadPoolExecutor(meshThreads, meshThreads, 30, TimeUnit.SECONDS, new PriorityBlockingQueue<>(), daemon("Neodymium LOD Mesher"));
         LodGenerator.reset(this, epoch, dimension);
     }
@@ -109,6 +117,53 @@ public final class LodManager {
             t.setPriority(Thread.NORM_PRIORITY - 2);
             return t;
         };
+    }
+
+    public static boolean isTurbo() {
+        return turbo;
+    }
+
+    private static void updateTurbo() {
+        makamys.neodymium.renderer.NeoRenderer r = makamys.neodymium.Neodymium.renderer;
+        boolean on = r != null && r.rendererSpeedup > 0;
+        if (on == turbo)
+            return;
+        turbo = on;
+        LodGenerator.applyWorkerCount();
+        LodManager m = instance;
+        if (m != null)
+            m.applyMeshThreads();
+    }
+
+    private static int meshThreadCount() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        int normal = Math.max(1, Math.min(3, cores / 3));
+        return turbo ? Math.max(normal, Math.min(8, cores / 2)) : normal;
+    }
+
+    private void applyMeshThreads() {
+        int n = meshThreadCount();
+        // Core and maximum may never cross, whichever way the size changes.
+        if (n > meshExec.getMaximumPoolSize()) {
+            meshExec.setMaximumPoolSize(n);
+            meshExec.setCorePoolSize(n);
+        } else {
+            meshExec.setCorePoolSize(n);
+            meshExec.setMaximumPoolSize(n);
+        }
+    }
+
+    private static int maxIoOutstanding() {
+        return turbo ? 2048 : MAX_IO_OUTSTANDING;
+    }
+
+    /** Enough to keep every generator thread busy until the next frame refills the queue, even at a low frame rate. */
+    private static int maxGenOutstanding() {
+        return turbo ? Math.max(MAX_GEN_OUTSTANDING, LodGenerator.workerCount() * 128) : MAX_GEN_OUTSTANDING;
+    }
+
+    private int maxMeshOutstanding() {
+        return turbo ? Math.max(MAX_MESH_OUTSTANDING, meshExec.getCorePoolSize() * 16) : MAX_MESH_OUTSTANDING;
     }
 
     public static LodManager get() {
@@ -240,6 +295,7 @@ public final class LodManager {
 
     public static void onFrameStart() {
         LodProf.frame();
+        updateTurbo();
         LodManager m = instance;
         if (m != null) {
             m.frameDrawn = false;
@@ -690,7 +746,9 @@ public final class LodManager {
     }
 
     private double avgFrameNs = 16_000_000;
-    private long lastWorkNanos;
+    private long lastWorkNanos, lastWorkSpentNs;
+    /** The part of a frame that isn't frameWork (rendering, vanilla chunk updates, uploads). */
+    private double avgOtherNs;
     private static final double[] WORK_FRACTION = {0.06, 0.12, 0.22}, UPLOAD_FRACTION = {0.04, 0.08, 0.14};
     private static final long[] WORK_MAX_NS = {2_000_000L, 4_000_000L, 8_000_000L};
     private static final int[] UPLOAD_MAX_BYTES = {256 << 10, 512 << 10, 1 << 20};
@@ -704,10 +762,14 @@ public final class LodManager {
         if (mc.theWorld != world || mc.renderViewEntity == null || colorSignature == 0)
             return;
         long start = System.nanoTime();
-        if (lastWorkNanos != 0)
-            avgFrameNs = avgFrameNs * 0.9 + Math.min(100_000_000L, start - lastWorkNanos) * 0.1;
+        if (lastWorkNanos != 0) {
+            long interval = Math.min(100_000_000L, start - lastWorkNanos);
+            avgFrameNs = avgFrameNs * 0.9 + interval * 0.1;
+            avgOtherNs = avgOtherNs * 0.8 + Math.max(0, interval - lastWorkSpentNs) * 0.2;
+        }
         lastWorkNanos = start;
-        long budget = Math.max(500_000L, Math.min(WORK_MAX_NS[speed()], (long) (avgFrameNs * WORK_FRACTION[speed()])));
+        long budget = turbo ? Math.max(2_000_000L, TURBO_FRAME_NS - (long) avgOtherNs)
+                : Math.max(500_000L, Math.min(WORK_MAX_NS[speed()], (long) (avgFrameNs * WORK_FRACTION[speed()])));
         long end = start + budget;
         long now = System.currentTimeMillis();
 
@@ -755,6 +817,18 @@ public final class LodManager {
             selectStep(end);
             LodProf.end(LodProf.SELECT, p0);
         }
+        if (turbo && System.nanoTime() < end)
+            helpBackground(end);
+        lastWorkSpentNs = System.nanoTime() - start;
+    }
+
+    /** Turbo: the rest of the frame goes into the background threads' queues, meshes first (they show soonest). */
+    private void helpBackground(long deadline) {
+        Runnable r;
+        while (System.nanoTime() < deadline && (r = meshExec.getQueue().poll()) != null)
+            r.run(); // a PTask: counts itself done and queues its result, wherever it runs
+        if (System.nanoTime() < deadline)
+            LodGenerator.helpGenerate(deadline);
     }
 
     private static long slice(long end, long budget, double share) {
@@ -1027,6 +1101,8 @@ public final class LodManager {
         reqPass = 0;
         reqIndex = 0;
         reqCell = 0;
+        stallPass = -1;
+        stallResumed = false;
         meshCursor = 0;
     }
 
@@ -1176,9 +1252,12 @@ public final class LodManager {
             lastRequestExpiryMs = now;
         }
 
-        int[] budget = {MAX_IO_OUTSTANDING - ioOutstanding.get(), 64};
-        boolean genFull = LodGenerator.queued.get() >= MAX_GEN_OUTSTANDING;
+        int[] budget = {maxIoOutstanding() - ioOutstanding.get(), turbo ? 4096 : 64};
+        boolean genFull = LodGenerator.queued.get() >= maxGenOutstanding();
         double clientRadius = Math.max(256.0, Math.min(realFar, 4096f)) + 64.0;
+        if (stallResumed && (budget[0] <= 0 || genFull))
+            return; // still full: the nearby client chunks after it were taken the last time round
+        stallResumed = false;
         for (; reqPass <= 4; reqPass++, reqIndex = 0, reqCell = 0) {
             int pass = reqPass;
             for (; reqIndex < leaves.size(); reqIndex++, reqCell = 0) {
@@ -1188,8 +1267,13 @@ public final class LodManager {
                     return;
                 if ((reqIndex & 15) == 0 && System.nanoTime() > deadline)
                     return;
-                if (ioFull && t.selDist > clientRadius)
+                if (ioFull && t.selDist > clientRadius) {
+                    if (stallPass < 0) {
+                        stallPass = pass;
+                        stallIndex = reqIndex;
+                    }
                     break;
+                }
                 if (t.covered || t.isCompleteFor())
                     continue;
                 LodStore.Region r = t.region;
@@ -1230,6 +1314,13 @@ public final class LodManager {
                 }
             }
         }
+        if (stallPass >= 0) {
+            reqPass = stallPass;
+            reqIndex = stallIndex;
+            reqCell = 0;
+            stallPass = -1;
+            stallResumed = true;
+        }
     }
 
     private void request(int cx, int cz, long priority, int[] budget, boolean genFull) {
@@ -1266,9 +1357,9 @@ public final class LodManager {
     private void requestMeshes(long now, long deadline) {
         if (!gpuReady)
             return;
-        int n = leaves.size();
+        int n = leaves.size(), maxOutstanding = maxMeshOutstanding();
         for (int scanned = 0; scanned < n; scanned++) {
-            if (meshOutstanding.get() >= MAX_MESH_OUTSTANDING || (scanned & 31) == 0 && System.nanoTime() > deadline)
+            if (meshOutstanding.get() >= maxOutstanding || (scanned & 31) == 0 && System.nanoTime() > deadline)
                 break;
             if (meshCursor >= n)
                 meshCursor = 0;
@@ -1298,8 +1389,8 @@ public final class LodManager {
     }
 
     private void processMeshResults() {
-        long deadline = System.nanoTime() + Math.max(300_000L, (long) (avgFrameNs * UPLOAD_FRACTION[speed()]));
-        int bytes = 0, maxBytes = UPLOAD_MAX_BYTES[speed()];
+        long deadline = System.nanoTime() + (turbo ? TURBO_UPLOAD_NS : Math.max(300_000L, (long) (avgFrameNs * UPLOAD_FRACTION[speed()])));
+        int bytes = 0, maxBytes = turbo ? TURBO_UPLOAD_MAX_BYTES : UPLOAD_MAX_BYTES[speed()];
         LodMesher.Result res;
         while (bytes < maxBytes && System.nanoTime() < deadline && (res = meshResults.poll()) != null) {
             LodTile t = store.tiles.get(res.key);
@@ -1536,6 +1627,8 @@ public final class LodManager {
                 + ", io " + m.ioOutstanding.get() + ", gen " + LodGenerator.queued.get() + " (" + gen + " done, "
                 + (gen > 0 ? LodGenerator.generationNanos.get() / gen / 1000 : 0) + "us avg), mesh " + m.meshOutstanding.get()
                 + ", fog " + (int) m.fogEnd + ", mask " + m.maskCount());
+        if (turbo)
+            out.add("LOD turbo: " + LodGenerator.workerCount() + " generator, " + m.meshExec.getCorePoolSize() + " mesher threads");
         return out;
     }
 }
