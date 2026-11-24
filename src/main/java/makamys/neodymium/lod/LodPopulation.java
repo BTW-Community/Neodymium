@@ -2,6 +2,7 @@ package makamys.neodymium.lod;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.src.Minecraft;
+import net.minecraft.src.WorldServer;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,20 +20,24 @@ public final class LodPopulation {
 
     private LodPopulation() {}
 
-    public static void onPopulated(int dimension, int cx, int cz, boolean justNow) {
-        MinecraftServer s = MinecraftServer.getServer();
+    public static void onPopulated(WorldServer world, int cx, int cz, boolean justNow) {
+        MinecraftServer s = world.getMinecraftServer();
+        if (s != MinecraftServer.getServer())
+            return; // the previous world's server, still shutting down
         if (s != server) {
             populated.clear();
             server = s;
         }
-        populated.computeIfAbsent(dimension, d -> new ConcurrentHashMap<>())
+        populated.computeIfAbsent(world.provider.dimensionId, d -> new ConcurrentHashMap<>())
                 .putIfAbsent(chunkKey(cx, cz), justNow ? System.currentTimeMillis() : 0L);
     }
 
     public static boolean isDecorated(int dimension, int cx, int cz, long settleMs) {
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc.getIntegratedServer() == null || server == null)
+        MinecraftServer current = Minecraft.getMinecraft().getIntegratedServer(), known = server;
+        if (current == null || known == null)
             return true;
+        if (known != current)
+            return false;
         Map<Long, Long> m = populated.get(dimension);
         if (m == null)
             return false;

@@ -62,6 +62,7 @@ public final class LodDecorator {
                     int wx = baseX + x, wz = baseZ + z;
                     int best = ground, second = ground, bestLeaf = 0, secondLeaf = 0;
                     boolean trunk = false;
+                    int bestBase = ground;
                     for (Tree t : trees) {
                         int top = crownTop(t, wx - t.x, wz - t.z, wx, wz);
                         if (top < 0)
@@ -72,6 +73,7 @@ public final class LodDecorator {
                             secondLeaf = bestLeaf;
                             best = top;
                             bestLeaf = t.leaf;
+                            bestBase = t.base;
                             trunk = isTrunk(t, wx - t.x, wz - t.z);
                         } else if (top > second) {
                             second = top;
@@ -80,19 +82,34 @@ public final class LodDecorator {
                     }
                     if (best > ground) {
                         s.trunk[i] = (byte) (trunk ? 1 : 0);
-                        s.groundHeight[i] = (short) ground;
-                        s.groundBlock[i] = s.groundSideBlock[i] = (short) id;
-                        s.groundMeta[i] = s.groundSideMeta[i] = s.meta[i];
+                        LodSample.Layer g = s.ground;
+                        if (s.slab[i] > 0) {
+                            s.base().set(i, g);
+                            s.groundSlab[i] = s.slab[i];
+                            s.groundBottom[i] = s.slabBottom[i];
+                            s.slab[i] = 0;
+                        }
+                        g.height[i] = (short) ground;
+                        g.block[i] = g.sideBlock[i] = (short) id;
+                        g.meta[i] = g.sideMeta[i] = s.meta[i];
+                        g.depth[i] = 0;
                         if (second > ground && second <= ground + 3 && second < best - 4) {
-                            s.groundHeight[i] = (short) second;
-                            s.groundBlock[i] = s.groundSideBlock[i] = (short) leavesId;
-                            s.groundMeta[i] = s.groundSideMeta[i] = (byte) secondLeaf;
+                            g.height[i] = (short) second;
+                            g.block[i] = g.sideBlock[i] = (short) leavesId;
+                            g.meta[i] = g.sideMeta[i] = (byte) secondLeaf;
+                            if (s.groundSlab[i] > 0)
+                                s.groundSlab[i] += second - ground;
                         }
                         s.height[i] = (short) best;
                         s.block[i] = (short) leavesId;
                         s.meta[i] = (byte) bestLeaf;
                         s.sideBlock[i] = s.block[i];
                         s.sideMeta[i] = s.meta[i];
+                        if (bestBase - ground >= 16) {
+                            // Beyond the edge of a floating island
+                            s.slab[i] = 4;
+                            s.slabBottom[i] = (short) (leavesId << 4 | bestLeaf & 15);
+                        }
                         id = leavesId;
                     }
                 }
@@ -107,9 +124,9 @@ public final class LodDecorator {
                             s.depth[i] = (byte) Math.max(0, s.depth[i] - 1);
                         }
                     } else if (snowId > 0 && b != null && b.blockMaterial != Material.lava && id != snowId) {
-                        if (s.groundHeight[i] < s.height[i] || s.groundBlock[i] == id) {
-                            s.groundBlock[i] = (short) snowId;
-                            s.groundMeta[i] = 0;
+                        if (s.slab[i] == 0 && (s.ground.height[i] < s.height[i] || s.ground.block[i] == id)) {
+                            s.ground.block[i] = (short) snowId;
+                            s.ground.meta[i] = 0;
                         }
                         s.sideBlock[i] = (short) id;
                         s.sideMeta[i] = s.meta[i];

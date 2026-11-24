@@ -63,7 +63,11 @@ public class AutoTest {
     private static final int SAMPLE_TICKS = 100;
     private static final int SHOT_EVERY = Integer.getInteger("neodymium.autotest.shotEvery", 0);
     private static final float MOVE_SPEED = Float.parseFloat(System.getProperty("neodymium.autotest.moveSpeed", "0"));
-    private static final String WORLD = "ndautotest";
+    private static final String WORLD = "ndautotest", SECOND_WORLD = "ndautotestb";
+    private static final long SEED = Long.getLong("neodymium.autotest.seed", 12345L);
+    /** Afterwards, switches to a second world with this seed without restarting the game. */
+    private static final Long SECOND_SEED = Long.getLong("neodymium.autotest.secondSeed");
+    private static boolean inSecondWorld;
     private static final boolean WIGGLE = Boolean.getBoolean("neodymium.autotest.wiggle");
     private static final String TREE_STATS = System.getProperty("neodymium.autotest.treeStats");
     private static final String SWITCH_PACK = System.getProperty("neodymium.autotest.switchPack");
@@ -139,6 +143,8 @@ public class AutoTest {
                         Config.bufferStorage = Boolean.getBoolean("neodymium.autotest.bufferStorage");
                     if (Integer.getInteger("neodymium.autotest.lodDistance") != null)
                         Config.lodDistance = Integer.getInteger("neodymium.autotest.lodDistance");
+                    if (Integer.getInteger("neodymium.autotest.lodQuality") != null)
+                        Config.lodQuality = Integer.getInteger("neodymium.autotest.lodQuality");
                     mc.gameSettings.pauseOnLostFocus = false;
                     mc.gameSettings.clouds = Boolean.getBoolean("neodymium.autotest.clouds");
                     mc.gameSettings.limitFramerate = 0;
@@ -147,10 +153,12 @@ public class AutoTest {
                     if (RENDER_DISTANCE >= 0)
                         mc.gameSettings.renderDistance = RENDER_DISTANCE;
                     if (!KEEP_WORLD)
-                        deleteWorld(mc);
+                        deleteWorld(mc, WORLD);
+                    if (SECOND_SEED != null)
+                        deleteWorld(mc, SECOND_WORLD);
                     log("launching world, renderDistance=" + mc.gameSettings.renderDistance + ", lod=" + Config.lodEnabled
                             + " (distance " + Config.lodDistance + " chunks, quality " + Config.lodQuality + ")");
-                    var settings = new WorldSettings(12345L, EnumGameType.CREATIVE, true, false, WorldType.DEFAULT).enableCommands();
+                    var settings = new WorldSettings(SEED, EnumGameType.CREATIVE, true, false, WorldType.DEFAULT).enableCommands();
                     mc.launchIntegratedServer(WORLD, WORLD, settings);
                     go(State.WAIT_PLAYER);
                 }
@@ -207,7 +215,7 @@ public class AutoTest {
                 }
                 if (stateTicks >= DWELL[location]) {
                     sample(mc, "loc" + location + "-end");
-                    screenshot(mc, "ndautotest-" + location + ".png");
+                    screenshot(mc, "ndautotest-" + (inSecondWorld ? "b" : "") + location + ".png");
                     location++;
                     if (location >= LOCATIONS) {
                         go(State.DONE);
@@ -221,6 +229,18 @@ public class AutoTest {
                 }
                 break;
             case DONE:
+                if (SECOND_SEED != null && !inSecondWorld) {
+                    inSecondWorld = true;
+                    location = 0;
+                    log("leaving the world");
+                    mc.theWorld.sendQuittingDisconnectingPacket();
+                    mc.loadWorld(null);
+                    log("launching the second world, seed " + SECOND_SEED);
+                    mc.launchIntegratedServer(SECOND_WORLD, SECOND_WORLD,
+                            new WorldSettings(SECOND_SEED, EnumGameType.CREATIVE, true, false, WorldType.DEFAULT).enableCommands());
+                    go(State.WAIT_PLAYER);
+                    return;
+                }
                 finish(mc, "complete");
                 return;
         }
@@ -580,6 +600,8 @@ public class AutoTest {
     public static void onServerTick(net.minecraft.server.MinecraftServer server) {
         if (++serverTicks == 5 && Boolean.getBoolean("neodymium.autotest.floating") && server.worldServers != null)
             buildFloating(server.worldServers[0]);
+        if (serverTicks == 5 && Boolean.getBoolean("neodymium.autotest.skyIslands") && server.worldServers != null)
+            buildSkyIslands(server.worldServers[0]);
         if (serverTicks % 100 != 0 || server.worldServers == null || server.worldServers[0] == null)
             return;
         var world = server.worldServers[0];
@@ -634,6 +656,71 @@ public class AutoTest {
         }
     }
 
+    /** East of the origin: a hollow pyramid, an island with trees and a pond, one with a dark underside and one above that. */
+    private static void buildSkyIslands(net.minecraft.src.WorldServer w) {
+        int ox = Integer.getInteger("neodymium.autotest.originX", 0), oz = Integer.getInteger("neodymium.autotest.originZ", 0);
+        int dist = Integer.getInteger("neodymium.autotest.islandDist", 180), base = Integer.getInteger("neodymium.autotest.islandY", 125);
+        int px = ox + dist, pz = oz - 40;
+        for (int dy = 1; dy <= 6; dy++)
+            fill(w, px - 16 + dy * 2, base - dy, pz - 16 + dy * 2, px + 16 - dy * 2, base - dy, pz + 16 - dy * 2, Block.stone.blockID);
+        fill(w, px - 16, base, pz - 16, px + 16, base, pz + 16, Block.planks.blockID);
+        for (int dy = 1; dy <= 13; dy++) {
+            fill(w, px - 14 + dy, base + dy, pz - 14 + dy, px + 14 - dy, base + dy, pz + 14 - dy, Block.netherBrick.blockID);
+            if (dy <= 8)
+                fill(w, px - 11 + dy, base + dy, pz - 11 + dy, px + 11 - dy, base + dy, pz + 11 - dy, 0);
+        }
+        int gx = ox + dist, gz = oz + 30;
+        island(w, gx, base, gz, 20, 6);
+        fill(w, gx - 3, base, gz - 3, gx + 3, base, gz + 3, Block.waterStill.blockID);
+        for (int[] t : new int[][]{{-12, -10}, {-12, 8}, {9, -11}, {11, 10}, {0, 14}, {-16, 0}})
+            tree(w, gx + t[0], base + 1, gz + t[1]);
+        int bx = ox + dist + 190, bz = oz - 10;
+        island(w, bx, base, bz, 60, 10);
+        island(w, bx, base + 40, bz, 14, 5);
+        for (int t = 0; t < 14; t++)
+            tree(w, bx - 50 + (t * 37) % 100, base + 1, bz - 30 + (t * 53) % 60);
+        for (int[] c : new int[][]{{px, pz}, {gx, gz}, {bx, bz}})
+            log("SKYISLAND at " + c[0] + "," + c[1] + " y " + base + " ground " + groundBelow(w, c[0], base - 14, c[1]));
+        try {
+            w.saveAllChunks(true, null);
+        } catch (Exception e) {
+            log("SKYISLAND save failed: " + e);
+        }
+    }
+
+    private static String groundBelow(net.minecraft.src.WorldServer w, int x, int y, int z) {
+        int light = w.getSavedLightValue(EnumSkyBlock.Sky, x, y, z);
+        while (y > 0 && w.getBlockId(x, y, z) == 0)
+            y--;
+        return y + " block " + w.getBlockId(x, y, z) + ", sky light under the island " + light;
+    }
+
+    private static void island(net.minecraft.src.WorldServer w, int x, int y, int z, int r, int depth) {
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                double d = Math.sqrt(dx * dx + dz * dz) / r;
+                int thick = d > 1 ? 0 : 1 + (int) (depth * (1 - d * d));
+                for (int k = 0; k < thick; k++)
+                    w.setBlock(x + dx, y - k, z + dz, k == 0 ? Block.grass.blockID : k < 3 ? Block.dirt.blockID : Block.stone.blockID, 0, 2);
+            }
+        }
+    }
+
+    private static void tree(net.minecraft.src.WorldServer w, int x, int y, int z) {
+        if (w.getBlockId(x, y - 1, z) != Block.grass.blockID)
+            return;
+        fill(w, x - 2, y + 3, z - 2, x + 2, y + 4, z + 2, Block.leaves.blockID);
+        fill(w, x - 1, y + 5, z - 1, x + 1, y + 6, z + 1, Block.leaves.blockID);
+        fill(w, x, y, z, x, y + 5, z, Block.wood.blockID);
+    }
+
+    private static void fill(net.minecraft.src.WorldServer w, int x0, int y0, int z0, int x1, int y1, int z1, int id) {
+        for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+                for (int y = y0; y <= y1; y++)
+                    w.setBlock(x, y, z, id, 0, 2);
+    }
+
     private static void finish(Minecraft mc, String reason) {
         finished = true;
         log("FINISHED: " + reason);
@@ -677,12 +764,12 @@ public class AutoTest {
         }
     }
 
-    private static void deleteWorld(Minecraft mc) {
-        deleteDir(new File(new File(mc.mcDataDir, "saves"), WORLD).toPath());
+    private static void deleteWorld(Minecraft mc, String world) {
+        deleteDir(new File(new File(mc.mcDataDir, "saves"), world).toPath());
         File[] caches = new File(mc.mcDataDir, "neodymium-lod" + File.separator + "sp").listFiles();
         if (caches != null)
             for (File c : caches)
-                if (c.getName().equals(WORLD) || c.getName().startsWith(WORLD + "-"))
+                if (c.getName().equals(world) || c.getName().startsWith(world + "-"))
                     deleteDir(c.toPath());
     }
 

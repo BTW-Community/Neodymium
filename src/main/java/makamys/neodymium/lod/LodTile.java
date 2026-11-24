@@ -19,11 +19,7 @@ public final class LodTile {
     /** id << 4 | meta */
     public final short[] topState = new short[CELL_COUNT];
     public final short[] sideState = new short[CELL_COUNT];
-    public final short[] ground = new short[CELL_COUNT];
-    public final int[] groundColor = new int[CELL_COUNT];
-    public final short[] groundState = new short[CELL_COUNT], groundSideState = new short[CELL_COUNT];
-    /** Thickness of a floating top over the ground; 0 = tree crown. */
-    public final byte[] slab = new byte[CELL_COUNT];
+    public final LodLower lower = new LodLower(CELL_COUNT);
     public final byte[] flags = new byte[CELL_COUNT];
     /** Provisional cells: grid stride of the sample they came from (finer replaces coarser); 0 = exact. */
     public final byte[] provStride = new byte[CELL_COUNT];
@@ -85,25 +81,14 @@ public final class LodTile {
         return n;
     }
 
-    void setGround(int i, int g, int gc, short gs, short gss, byte sl) {
-        ground[i] = (short) g;
-        groundColor[i] = gc;
-        groundState[i] = gs;
-        groundSideState[i] = gss;
-        slab[i] = sl;
-    }
-
-    void setGround(int i, LodTile from, int fi) {
-        setGround(i, from.ground[fi], from.groundColor[fi], from.groundState[fi], from.groundSideState[fi], from.slab[fi]);
-    }
-
     private static boolean seeThrough(int state) {
         return LodColors.isWaterState(state) || LodColors.isIceState(state);
     }
 
-    void setCell(int i, int h, int c, int a, int ts, int ss, byte f) {
-        boolean wasWater = (flags[i] & KNOWN) != 0 && seeThrough(topState[i] & 0xFFFF);
-        boolean isWater = seeThrough(ts & 0xFFFF);
+    void setCell(int i, int h, int c, int a, int ts, int ss, byte f, LodLower from, int fi) {
+        boolean wasWater = (flags[i] & KNOWN) != 0 && (seeThrough(topState[i] & 0xFFFF) || lower.seeThrough(i));
+        lower.set(i, from, fi);
+        boolean isWater = seeThrough(ts & 0xFFFF) || lower.seeThrough(i);
         waterCells += (isWater ? 1 : 0) - (wasWater ? 1 : 0);
         aux[i] = a;
         topState[i] = (short) ts;

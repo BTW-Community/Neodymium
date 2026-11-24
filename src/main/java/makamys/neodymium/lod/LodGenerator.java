@@ -20,9 +20,32 @@ public final class LodGenerator {
     static final AtomicLong generated = new AtomicLong();
     static final AtomicLong generationNanos = new AtomicLong();
 
-    static volatile int epoch;
-    static volatile int dimension;
-    static volatile LodManager target;
+    /** What is being generated for. Requests and samples of another world's target must never reach it. */
+    private static final class Target {
+        final LodManager manager;
+        final int epoch, dimension;
+
+        Target(LodManager manager, int epoch, int dimension) {
+            this.manager = manager;
+            this.epoch = epoch;
+            this.dimension = dimension;
+        }
+    }
+
+    private static final class WorkerSource {
+        final Target target;
+        final WorldServer world;
+
+        WorkerSource(Target target, WorldServer world) {
+            this.target = target;
+            this.world = world;
+        }
+    }
+
+    private static volatile Target target;
+    /** Set on the server thread; only valid for its own target. */
+    private static volatile WorkerSource workerSource;
+    private static Target preparedFor;
 
     private static WorldServer generatorWorld;
     private static IChunkProvider generator;
@@ -33,7 +56,6 @@ public final class LodGenerator {
     private static BiomeGenBase[] biomeBuf;
     private static double avgChunkNanos = 2_000_000;
 
-    private static volatile WorldServer workerWorld;
     private static final Semaphore available = new Semaphore(0);
     private static int workersStarted;
 
@@ -104,7 +126,8 @@ public final class LodGenerator {
 
     /** Turbo: the calling (client) thread generates queued chunks as well, until the deadline. */
     static void helpGenerate(long deadline) {
-        if (workerWorld == null)
+        WorkerSource s = workerSource;
+        if (s == null || s.target != target)
             return; // generated in server ticks: not thread-safe to do here
         while (System.nanoTime() < deadline && available.tryAcquire())
             generateOne(callerWorker);
@@ -115,16 +138,16 @@ public final class LodGenerator {
         if (req == null)
             return;
         queued.decrementAndGet();
-        LodManager t = target;
-        WorldServer world = workerWorld;
-        int currentEpoch = epoch;
-        if (t == null || world == null || (int) req[1] != currentEpoch) {
-            if (world == null && t != null && (int) req[1] == currentEpoch) {
-                queued.incrementAndGet();
-                queue.add(req);
-            }
+        Target t = target;
+        WorkerSource source = workerSource;
+        if (t == null || (int) req[1] != t.epoch)
+            return;
+        if (source == null || source.target != t) {
+            queued.incrementAndGet();
+            queue.add(req);
             return;
         }
+        WorldServer world = source.world;
         int cx = LodMath.chunkKeyX(req[0]), cz = LodMath.chunkKeyZ(req[0]);
         long t0 = System.nanoTime();
         LodSample s;
@@ -142,7 +165,7 @@ public final class LodGenerator {
         }
         generationNanos.addAndGet(System.nanoTime() - t0);
         generated.incrementAndGet();
-        t.offerSample(s, req[0], currentEpoch);
+        t.manager.offerSample(s, req[0], t.epoch);
     }
 
     private static LodSample generateFast(ChunkProviderGenerate gen, WorldChunkManager biomes, int cx, int cz, short[] blocks,
@@ -161,9 +184,9 @@ public final class LodGenerator {
     }
 
     static void reset(LodManager manager, int newEpoch, int dim) {
-        target = manager;
-        dimension = dim;
-        epoch = newEpoch;
+        // Before the new target: the server thread may set its source right away.
+        workerSource = null;
+        target = manager == null ? null : new Target(manager, newEpoch, dim);
     }
 
     public static final ConcurrentLinkedQueue<int[]> treeStatsRequests = new ConcurrentLinkedQueue<>();
@@ -189,41 +212,41 @@ public final class LodGenerator {
     private static void generate(MinecraftServer server, long tickStartNanos) {
         if (queue.isEmpty())
             return;
-        LodManager t = target;
+        Target t = target;
         if (t == null || !(server instanceof IntegratedServer)) {
             drain();
             return;
         }
-        WorldServer world = server.worldServerForDimension(dimension);
+        if (server != Minecraft.getMinecraft().getIntegratedServer())
+            return; // the previous world's server, still shutting down
+        WorldServer world = server.worldServerForDimension(t.dimension);
         if (world == null) {
             drain();
             return;
         }
-        if (world != generatorWorld) {
-            generatorWorld = world;
-            generator = null;
-            fastGenerator = null;
+        if (t != preparedFor) {
+            preparedFor = t;
             ensureGenerator(world);
             boolean workers = fastGenerator != null && world.getWorldChunkManager().getClass() == WorldChunkManager.class
                     && workerCount() > 0;
-            workerWorld = workers ? world : null;
+            workerSource = workers ? new WorkerSource(t, world) : null;
             if (workers) {
                 startWorkers();
                 available.release(queue.size());
             }
         }
-        if (workerWorld == world)
+        WorkerSource source = workerSource;
+        if (source != null && source.target == t)
             return;
         long start = System.nanoTime();
         // Idle part of the tick only: keep it under ~35 ms (over 50 ms the server falls behind).
         long idle = 35_000_000L - (start - tickStartNanos);
         long budget = LodManager.isTurbo() ? Math.max(1_000_000L, idle)
                 : Math.min(Math.max(0, Config.lodGenBudgetMs) * 1_000_000L, Math.max(1_000_000L, idle));
-        int currentEpoch = epoch;
         long[] req;
         while (System.nanoTime() - start + (long) avgChunkNanos < budget && (req = queue.poll()) != null) {
             queued.decrementAndGet();
-            if ((int) req[1] != currentEpoch)
+            if ((int) req[1] != t.epoch)
                 continue;
             int cx = LodMath.chunkKeyX(req[0]), cz = LodMath.chunkKeyZ(req[0]);
             long t0 = System.nanoTime();
@@ -238,13 +261,16 @@ public final class LodGenerator {
             generationNanos.addAndGet(took);
             avgChunkNanos = avgChunkNanos * 0.9 + Math.min(took, 50_000_000L) * 0.1;
             generated.incrementAndGet();
-            t.offerSample(s, req[0], currentEpoch);
+            t.manager.offerSample(s, req[0], t.epoch);
         }
     }
 
     private static void drain() {
-        workerWorld = null;
+        workerSource = null;
+        preparedFor = null;
         generatorWorld = null;
+        generator = null;
+        fastGenerator = null;
         while (queue.poll() != null)
             queued.decrementAndGet();
     }
@@ -279,8 +305,8 @@ public final class LodGenerator {
                     for (int i = 0; i < 256; i++) {
                         long[] a = st[real.biome[i] & 255][k];
                         a[0]++;
-                        if (s.groundHeight[i] < s.height[i]) {
-                            int h = s.height[i] - s.groundHeight[i];
+                        if (s.ground.height[i] < s.height[i]) {
+                            int h = s.height[i] - s.ground.height[i];
                             a[1]++;
                             a[2] += h;
                             if (h >= 12)
@@ -328,8 +354,11 @@ public final class LodGenerator {
     }
 
     private static void ensureGenerator(WorldServer world) {
-        if (generator != null || fastGenerator != null)
+        if (generatorWorld == world && (generator != null || fastGenerator != null))
             return;
+        generatorWorld = world;
+        generator = null;
+        fastGenerator = null;
         IChunkProvider p = world.provider.createChunkGenerator();
         if (p != null && p.getClass() == ChunkProviderGenerate.class) {
             // No map features: their structure bookkeeping would grow forever.

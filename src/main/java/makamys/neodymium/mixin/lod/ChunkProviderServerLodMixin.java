@@ -21,12 +21,12 @@ public class ChunkProviderServerLodMixin {
     private void nd$onLoadChunk(int x, int z, CallbackInfoReturnable<Chunk> cir) {
         Chunk c = cir.getReturnValue();
         if (c != null && c.isTerrainPopulated && worldObj != null && worldObj.provider != null)
-            LodPopulation.onPopulated(worldObj.provider.dimensionId, x, z, false);
+            LodPopulation.onPopulated(worldObj, x, z, false);
     }
 
     @Inject(method = "populate", at = @At("RETURN"))
     private void nd$onPopulate(IChunkProvider provider, int x, int z, CallbackInfo ci) {
         if (worldObj != null && worldObj.provider != null)
-            LodPopulation.onPopulated(worldObj.provider.dimensionId, x, z, true);
+            LodPopulation.onPopulated(worldObj, x, z, true);
     }
 }

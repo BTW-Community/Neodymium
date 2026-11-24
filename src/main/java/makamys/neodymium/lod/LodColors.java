@@ -279,21 +279,37 @@ public final class LodColors {
         int y0 = Math.max(0, (int) Math.floor(icon.getMinV() * h + 0.001));
         int y1 = Math.min(h, (int) Math.ceil(icon.getMaxV() * h - 0.001));
         long r = 0, g = 0, b = 0, opaque = 0, total = 0, alpha = 0, pr = 0, pg = 0, pb = 0;
-        for (int y = y0; y < y1; y++) {
-            for (int x = x0; x < x1; x++) {
-                int p = (y * w + x) * 4;
-                int a = atlas.get(p + 3) & 255;
-                total++;
-                alpha += a;
-                pr += (atlas.get(p) & 255) * a;
-                pg += (atlas.get(p + 1) & 255) * a;
-                pb += (atlas.get(p + 2) & 255) * a;
-                if (a < 32)
-                    continue;
-                r += atlas.get(p) & 255;
-                g += atlas.get(p + 1) & 255;
-                b += atlas.get(p + 2) & 255;
-                opaque++;
+        List<int[]> frames = animationFrames(icon, x0, y0, x1, y1);
+        for (int f = 0; f < Math.max(1, frames.size()); f++) {
+            int[] frame = frames.isEmpty() ? null : frames.get(f);
+            for (int y = y0; y < y1; y++) {
+                for (int x = x0; x < x1; x++) {
+                    int cr, cg, cb, a;
+                    if (frame != null) {
+                        int c = frame[(y - icon.getOriginY()) * icon.getIconWidth() + x - icon.getOriginX()];
+                        a = c >>> 24;
+                        cr = c >> 16 & 255;
+                        cg = c >> 8 & 255;
+                        cb = c & 255;
+                    } else {
+                        int p = (y * w + x) * 4;
+                        a = atlas.get(p + 3) & 255;
+                        cr = atlas.get(p) & 255;
+                        cg = atlas.get(p + 1) & 255;
+                        cb = atlas.get(p + 2) & 255;
+                    }
+                    total++;
+                    alpha += a;
+                    pr += cr * a;
+                    pg += cg * a;
+                    pb += cb * a;
+                    if (a < 32)
+                        continue;
+                    r += cr;
+                    g += cg;
+                    b += cb;
+                    opaque++;
+                }
             }
         }
         if (total == 0 || opaque == 0)
@@ -305,6 +321,23 @@ public final class LodColors {
                 or * eff, og * eff, ob * eff, cutout ? coverage : 1f,
                 or, og, ob, alpha / (255f * total),
                 pr / (255f * 255f * total), pg / (255f * 255f * total), pb / (255f * 255f * total)};
+    }
+
+    /** The atlas holds whichever frame is showing: its colors (and the cache signature) would differ with every start. */
+    private static List<int[]> animationFrames(Icon icon, int x0, int y0, int x1, int y1) {
+        List<int[]> out = new ArrayList<>();
+        if (!(icon instanceof TextureAtlasSprite))
+            return out;
+        TextureAtlasSprite s = (TextureAtlasSprite) icon;
+        if (!s.hasAnimationMetadata() && !s.isProcedurallyAnimated() || s.framesTextureData == null)
+            return out;
+        int fw = s.getIconWidth(), fh = s.getIconHeight(), ox = s.getOriginX(), oy = s.getOriginY();
+        if (x0 < ox || y0 < oy || x1 > ox + fw || y1 > oy + fh)
+            return out;
+        for (Object o : s.framesTextureData)
+            if (o instanceof int[] && ((int[]) o).length >= fw * fh)
+                out.add((int[]) o);
+        return out;
     }
 
     private static int rgb(float r, float g, float b) {

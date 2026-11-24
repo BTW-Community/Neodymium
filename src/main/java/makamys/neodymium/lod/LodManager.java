@@ -566,20 +566,32 @@ public final class LodManager {
     private void applySampleImpl(LodSample s) {
         if (!LodColors.isReady())
             LodColors.ensureBuilt();
-        int[] colors = new int[256], aux = new int[256], groundColor = new int[256];
-        short[] top = new short[256], side = new short[256], groundHeight = new short[256];
+        int[] colors = new int[256], aux = new int[256];
+        short[] top = new short[256], side = new short[256];
+        LodLower lower = store.sampleLower();
         long iceKey = -1;
         int iceColor = 0, iceFloor = 0;
         for (int i = 0; i < 256; i++) {
-            if (s.height[i] <= 0)
+            if (s.height[i] <= 0) {
+                lower.clear(i, 0);
                 continue;
+            }
             int biome = s.biome[i] & 255;
             int id = s.block[i], meta = s.meta[i] & 15;
             top[i] = (short) (id << 4 | meta);
             side[i] = (short) (s.sideBlock[i] << 4 | (s.sideMeta[i] & 15));
-            groundHeight[i] = s.groundHeight[i];
-            groundColor[i] = s.groundHeight[i] < s.height[i]
-                    ? LodColors.topColor(s.groundBlock[i], s.groundMeta[i] & 15, biome) : 0;
+            LodSample.Layer g = s.ground, b = s.base;
+            if (g.height[i] < s.height[i]) {
+                lower.setGround(i, g.height[i], lowerColor(g, i, biome), lowerAux(g, i, biome), g.block[i] << 4 | g.meta[i] & 15,
+                        g.sideBlock[i] << 4 | g.sideMeta[i] & 15);
+                if (s.slab[i] > 0)
+                    lower.setSlab(i, s.slab[i], s.slabBottom[i]);
+                if (b != null && s.groundSlab[i] > 0)
+                    lower.setBase(i, s.groundSlab[i], s.groundBottom[i], b.height[i], lowerColor(b, i, biome), lowerAux(b, i, biome),
+                            b.block[i] << 4 | b.meta[i] & 15, b.sideBlock[i] << 4 | b.sideMeta[i] & 15);
+            } else {
+                lower.clear(i, s.height[i]);
+            }
             if (LodSampler.isIce(id)) {
                 // Mostly the same for a whole chunk
                 long key = (long) biome << 40 | (long) (s.floorBlock[i] & 0xFFFF) << 16 | (s.floorMeta[i] & 15) << 8 | s.depth[i] & 255;
@@ -609,8 +621,21 @@ public final class LodManager {
             double d = distToSquare(camX, camZ, s.chunkX << 4, s.chunkZ << 4, 16);
             minLevel = Math.max(0, displayLevel(d) - 1);
         }
-        store.applySample(s, colors, aux, top, side, groundHeight, groundColor, minLevel, System.currentTimeMillis());
+        store.applySample(s, colors, aux, top, side, minLevel, System.currentTimeMillis());
         statSamplesApplied++;
+    }
+
+    private static int lowerColor(LodSample.Layer l, int i, int biome) {
+        int id = l.block[i];
+        return LodStore.quantize(LodSampler.isIce(id) ? LodColors.iceColor(l.depth[i], l.floorBlock[i], l.floorMeta[i] & 15, biome)
+                : l.depth[i] > 0 ? LodColors.waterSurfaceColor(biome) : LodColors.topColor(id, l.meta[i] & 15, biome));
+    }
+
+    /** Water and ice: the floor under it; otherwise 0. */
+    private static int lowerAux(LodSample.Layer l, int i, int biome) {
+        if (LodSampler.isIce(l.block[i]))
+            return LodStore.quantize(LodColors.iceFloorColor(l.depth[i], l.floorBlock[i], l.floorMeta[i] & 15, biome));
+        return l.depth[i] > 0 ? LodStore.quantize(LodColors.floorColor(l.depth[i], l.floorBlock[i], l.floorMeta[i] & 15, biome)) : 0;
     }
 
     private static int displayLevel(double d) {
